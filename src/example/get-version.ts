@@ -1,10 +1,10 @@
-import { ChameleonUltra } from '../ChameleonUltra'
-import Debug from '../plugin/Debug'
-import SerialPortAdapter from '../plugin/SerialPortAdapter'
+import { ChameleonUltra } from 'chameleon-ultra.js'
+import Debug from 'chameleon-ultra.js/plugin/Debug'
+import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
 
 // run `serialport-list -f jsonline` to list port, see https://serialport.io/docs/bin-list
 // tsx src/example/get-version.ts
-main().catch(err => {
+main().then(() => process.exit(0)).catch(err => {
   console.error(err)
   process.exit(1)
 })

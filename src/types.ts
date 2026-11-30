@@ -114,7 +114,7 @@ export interface Mf1AcquireStaticEncryptedNestedRes {
   atks: Array<{
     sector: number
     keyType: Mf1KeyType
-    /** The first 16 bits of the clear static nested nonce (`nt_first_half`); the full nonce is reconstructed in {@link Crypto1.staticEncryptedNested1Nt}. */
+    /** The first 16 bits of the clear static nested nonce (`nt_first_half`); the full nonce is reconstructed in {@link https://taichunmin.idv.tw/chameleon-ultra.js/classes/Crypto1.Crypto1.html#staticencryptednested1nt | Crypto1.staticEncryptedNested1Nt}. */
     ntFirstHalf: number
     /** The encrypted static nested nonce (`nt_enc`). */
     ntEnc: number

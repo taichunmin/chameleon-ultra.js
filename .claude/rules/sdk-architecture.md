@@ -21,7 +21,7 @@ Everything revolves around the `ChameleonUltra` class (~5000 lines). Key mechani
 ## Supporting modules
 
 - `src/enums.ts` — device protocol enums (`Cmd`, `DeviceMode`, `TagType`, `Mf1KeyType`, error code maps, etc.) plus `isXxx()` type-guard helpers for each enum.
-- `src/types.ts` — shared interfaces/types (`UltraPlugin`, `UltraSerialPort`, `SlotSettings`, `Mf1*` dump/result shapes, etc.). Most exported types here are annotated `@inline @expand` for TypeDoc.
+- `src/types.ts` — published as `chameleon-ultra.js/types` (type-only); shared interfaces/types (`UltraPlugin`, `UltraSerialPort`, `SlotSettings`, `Mf1*` dump/result shapes, etc.). Most exported types here are annotated `@inline @expand` for TypeDoc.
 - `src/decoder.ts` — MIFARE/HF/LF response decode helpers (`Hf14aAntiColl`, `Mf1EmuSettings`, etc.) plus `bufIsLenOrFail` validation.
 - `src/helper.ts` — `middlewareCompose` (koa-style hook composition), `sleep`, `versionCompare`.
 - `src/Crypto1.ts` — standalone MIFARE Classic Crypto1 cipher/PRNG implementation, built and published as a separate entry point (`chameleon-ultra.js/Crypto1`).

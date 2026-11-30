@@ -2347,7 +2347,7 @@ export class ChameleonUltra {
    * @param opts.startSector - The first sector (inclusive) to probe. Default: `0`.
    * @param opts.maxSectors - The end sector (exclusive) to probe. Default: `startSector + 1` (one sector).
    * @param opts.rounds - How many acquisitions to compare (minimum 2). Default: `3`.
-   * @returns `supported: true` with the working `key` and the first acquisition `res` (feed it straight into {@link Crypto1.staticEncryptedNested2x1Nt}); `supported: false` with `key` when a backdoor key worked but the nonce is not static; `supported: false` without `key` when none authenticated.
+   * @returns `supported: true` with the working `key` and the first acquisition `res` (feed it straight into {@link https://taichunmin.idv.tw/chameleon-ultra.js/classes/Crypto1.Crypto1.html#staticencryptednested2x1nt | Crypto1.staticEncryptedNested2x1Nt}); `supported: false` with `key` when a backdoor key worked but the nonce is not static; `supported: false` without `key` when none authenticated.
    * @throws Re-throws any acquisition error other than a backdoor auth failure (`MF_ERR_AUTH`), so a timeout or disconnect is not mistaken for an unsupported card.
    * @group Mifare Classic Related
    * @see [MIFARE Classic: exposing the static encrypted nonce variant](https://eprint.iacr.org/2024/1275)

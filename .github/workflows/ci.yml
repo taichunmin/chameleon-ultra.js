@@ -29,7 +29,6 @@ jobs:
               "inputs": ${{ toJSON(inputs) }},
               "job": ${{ toJSON(job) }},
               "runner": ${{ toJSON(runner) }},
-              "secrets": ${{ toJSON(secrets) }},
               "steps": ${{ toJSON(steps) }},
               "vars": ${{ toJSON(vars) }}
             }
@@ -143,6 +142,7 @@ jobs:
             import SerialPortAdapter = require('chameleon-ultra.js/plugin/SerialPortAdapter')
             import WebbleAdapter = require('chameleon-ultra.js/plugin/WebbleAdapter')
             import WebserialAdapter = require('chameleon-ultra.js/plugin/WebserialAdapter')
+            import type { DfuImage, SerialPortInfo } from 'chameleon-ultra.js/types'
 
             const ultra = new ChameleonUltra()
             ultra.use(new BufferMockAdapter())
@@ -150,6 +150,8 @@ jobs:
             ultra.use(new SerialPortAdapter())
             ultra.use(new WebbleAdapter()) // #227
             ultra.use(new WebserialAdapter())
+            export const image: DfuImage = { type: 'application', header: Buffer.alloc(1), body: Buffer.alloc(1) }
+            export const ports: Promise<SerialPortInfo[]> = SerialPortAdapter.listDevices()
             export const check: [string, Buffer, typeof Crypto1, typeof DfuZip] = [version, Buffer.alloc(1), Crypto1, DfuZip]
           EOF
 
@@ -162,6 +164,7 @@ jobs:
             import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
             import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
             import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+            import type { DfuImage, SerialPortInfo } from 'chameleon-ultra.js/types'
 
             const ultra = new ChameleonUltra()
             ultra.use(new BufferMockAdapter())
@@ -169,6 +172,8 @@ jobs:
             ultra.use(new SerialPortAdapter())
             ultra.use(new WebbleAdapter()) // #227
             ultra.use(new WebserialAdapter())
+            export const image: DfuImage = { type: 'application', header: Buffer.alloc(1), body: Buffer.alloc(1) }
+            export const ports: Promise<SerialPortInfo[]> = SerialPortAdapter.listDevices()
             export const check: [string, Buffer, typeof Crypto1, typeof DfuZip] = [version, Buffer.alloc(1), Crypto1, DfuZip]
           EOF
           npx tsc -p .
@@ -234,7 +239,6 @@ jobs:
               "inputs": ${{ toJSON(inputs) }},
               "job": ${{ toJSON(job) }},
               "runner": ${{ toJSON(runner) }},
-              "secrets": ${{ toJSON(secrets) }},
               "steps": ${{ toJSON(steps) }},
               "vars": ${{ toJSON(vars) }}
             }
