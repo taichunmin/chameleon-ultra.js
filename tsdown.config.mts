@@ -20,11 +20,12 @@ const plugins = ['BufferMockAdapter', 'Debug', 'DfuZip', 'SerialPortAdapter', 'W
 const entry: Record<string, string> = {
   index: 'src/index.ts',
   Crypto1: 'src/Crypto1.ts',
+  types: 'src/types.ts',
   ...Object.fromEntries(plugins.map(name => [`plugin/${name}`, `src/plugin/${name}.ts`])),
 }
 
-// SerialPortAdapter needs Node's `serialport` and `stream`
-const iifeEntries = Object.keys(entry).filter(name => name !== 'plugin/SerialPortAdapter')
+// SerialPortAdapter needs Node's `serialport` and `stream`, types has no runtime code
+const iifeEntries = Object.keys(entry).filter(name => !['plugin/SerialPortAdapter', 'types'].includes(name))
 
 export default defineConfig((options): UserConfig[] => {
   const watch = Boolean(options.watch)

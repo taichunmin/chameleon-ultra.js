@@ -33,7 +33,6 @@ jobs:
           echo 'inputs=${{ toJSON(inputs) }}'
           echo 'job=${{ toJSON(job) }}'
           echo 'runner=${{ toJSON(runner) }}'
-          echo 'secrets=${{ toJSON(secrets) }}'
           echo 'steps=${{ toJSON(steps) }}'
           echo 'vars=${{ toJSON(vars) }}'
       - uses: actions/checkout@v7

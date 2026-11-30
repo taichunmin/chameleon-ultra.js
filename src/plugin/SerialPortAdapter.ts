@@ -138,6 +138,32 @@ export default class SerialPortAdapter implements UltraPlugin {
     return adapter
   }
 
+  /**
+   * List the connected ChameleonUltra serial ports, including devices in DFU mode.
+   * @returns The serial port info of the found devices.
+   * @example
+   * CommonJS (`.cjs`):
+   *
+   * ```js
+   * const SerialPortAdapter = require('chameleon-ultra.js/plugin/SerialPortAdapter')
+   *
+   * async function main () {
+   *   const devices = await SerialPortAdapter.listDevices()
+   *   console.log(devices)
+   * }
+   *
+   * main().catch(console.error)
+   * ```
+   * @example
+   * ES module (`.mjs`):
+   *
+   * ```js
+   * import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
+   *
+   * const devices = await SerialPortAdapter.listDevices()
+   * console.log(devices)
+   * ```
+   */
   static async listDevices (): Promise<SerialPortInfo[]> {
     return _.chain(await SerialPort.list())
       .map<SerialPortInfo>(parsePortInfo)

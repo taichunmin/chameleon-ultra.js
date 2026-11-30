@@ -17,7 +17,8 @@ export default class DfuZip {
   }
 
   async getManifest (): Promise<DfuManifest> {
-    this.#zip ??= await JSZip.loadAsync(this.#buf)
+    // JSZip only accepts plain Uint8Array
+    this.#zip ??= await JSZip.loadAsync(new Uint8Array(this.#buf.buffer, this.#buf.byteOffset, this.#buf.byteLength))
     this.#manifest ??= await (async () => {
       const manifestJson = await this.#zip?.file('manifest.json')?.async('string')
       if (_.isNil(manifestJson)) throw new Error('Unable to find manifest, is this a proper DFU package?')
