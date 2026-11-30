@@ -1,0 +1,519 @@
+extends /include/bootstrap5
+
+block beforehtml
+  -
+    title = 'LF Tags'
+    description = 'A tool to scan LF tags, write them to T55xx tags and emulate them on ChameleonUltra.'
+    ogImage = 'https://i.imgur.com/EjLG2Zo.png'
+    ogImageWidth = 1200
+    ogImageHeight = 600
+    ogUrl = `${baseurl}lf-tags.html`
+
+block style
+  style
+    :sass
+      [v-cloak]
+        display: none
+      .input-group-text
+        width: 80px
+
+block content
+  #app
+    nav-bar(baseurl=baseurl)
+    .container.font-monospace.p-3.pb-5(v-cloak)
+      header.text-center.mb-3
+        h4.d-flex.justify-content-center.align-items-center.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          = title
+      include /include/bootstrap5-adapter-content
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-outline.svg)")
+          | LF Tag
+        .card-body.overflow-hidden
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-proto") type
+            select.form-select.form-select-sm#ss-proto(v-model="ss.proto")
+              option(v-for="(p, k) in protocols", :key="k", :value="k") {{ p.name }}
+          .input-group.input-group-sm.mb-2(v-for="f of proto.fields ?? []", :key="`${ss.proto}-${f.key}`")
+            label.input-group-text.justify-content-center(:for="`field-${f.key}`") {{ f.label }}
+            select.form-select.form-select-sm(v-if="f.type === 'select'", :id="`field-${f.key}`", v-model.number="form[f.key]")
+              option(v-for="o of f.options", :key="o.value", :value="o.value") {{ o.text }}
+            input.form-control.form-control-sm(v-else, :id="`field-${f.key}`", v-model.trim="form[f.key]", :readonly="f.readonly", :placeholder="f.placeholder ?? ''", :class="fieldClass(f)")
+            button.btn.btn-outline-secondary.icon-link(v-if="f.type !== 'select' && !f.readonly", type="button", @click="form[f.key] = ''")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+          .alert.alert-warning.py-2.px-3.mb-2.fs-14px(v-if="blockReason") {{ blockReason }}
+          p.fs-14px.text-body-secondary.mb-0 Scan a tag, load a slot, or type the values.
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-down-outline.svg)")
+          | Reader / T55xx Writer
+        .card-body.overflow-hidden: .row.g-2
+          h6.card-title.ls-n1px.mb-0 T55xx keys to try
+          .input-group.input-group-sm
+            label.input-group-text.justify-content-center(for="ss-keys") keys
+            textarea.form-control#ss-keys(rows="4", v-model="ss.keys", :class="isValidKeys(ss.keys) ? 'is-valid' : 'is-invalid'")
+          .col-6: button.btn.w-100.btn-outline-success.icon-link.justify-content-center(type="button", :disabled="!proto.scan", @click="btnScanTag")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-down-outline.svg)")
+            | Scan
+          .col-6: button.btn.w-100.btn-outline-primary.icon-link.justify-content-center(type="button", :disabled="!proto.write || !!blockReason", @click="btnT55xxWrite")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-up-outline.svg)")
+            | Write
+          .col-12: button.btn.w-100.btn-outline-secondary.icon-link.justify-content-center.ls-n1px(type="button", @click="btnKeysReset")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/fire.svg)")
+            | Use default keys
+          p.fs-14px.text-body-secondary.mb-0 Place the tag on the back of ChameleonUltra. Writing sets the T55xx key to 20206666.
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          | Emulate in Slot
+        .card-body.overflow-hidden
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-slot") slot
+            select.form-select.form-select-sm#ss-slot(v-model.number="ss.slot")
+              option(v-for="i of 8", :key="i", :value="i - 1") Slot {{ i }}
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-name") name
+            input.form-control.form-control-sm#ss-name(placeholder="slot name (optional)", v-model="ss.name")
+            button.btn.btn-outline-secondary.icon-link(type="button", @click="ss.name = ''")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+          .row.g-2.mb-2
+            .col
+              button.btn.w-100.btn-outline-success.icon-link.justify-content-center(type="button", @click="btnEmuRead")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/logout.svg)")
+                | Load
+            .col
+              button.btn.w-100.btn-outline-primary.icon-link.justify-content-center(type="button", :disabled="!proto.setEmu || !!blockReason", @click="btnEmuWrite")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/login.svg)")
+                | Emulate
+          button.btn.btn-sm.w-100.btn-outline-danger.icon-link.justify-content-center.ls-n1px(type="button", @click="btnEmuReset")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/restore.svg)")
+            | Reset slot to EM410x
+      .card.shadow.mb-2
+        h6.card-header.icon-link.user-select-none(role="button", @click="ss.advanced = !ss.advanced")
+          span.svgmask.fs-1dot2em(:style="`--svgmask-url: url(https://api.iconify.design/mdi/${ss.advanced ? 'chevron-down' : 'chevron-right'}.svg)`")
+          | Advanced: T55xx Block Write
+        .card-body.overflow-hidden(v-if="ss.advanced")
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-blk-page") page
+            select.form-select.form-select-sm#ss-blk-page(v-model.number="ss.blk.page")
+              option(:value="0") Page 0
+              option(:value="1") Page 1
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-blk-block") block
+            select.form-select.form-select-sm#ss-blk-block(v-model.number="ss.blk.block")
+              option(v-for="i of (ss.blk.page === 1 ? 4 : 8)", :key="i", :value="i - 1") Block {{ i - 1 }}
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-blk-data") data
+            input.form-control.form-control-sm#ss-blk-data(maxlength="8", placeholder="4 bytes hex", v-model.trim="ss.blk.data", :class="isHex(ss.blk.data, 8) ? 'is-valid' : 'is-invalid'")
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-blk-key") key
+            input.form-control.form-control-sm#ss-blk-key(maxlength="8", placeholder="leave empty if no key", v-model.trim="ss.blk.key", :class="ss.blk.key === '' || isHex(ss.blk.key, 8) ? 'is-valid' : 'is-invalid'")
+          button.btn.btn-sm.w-100.btn-outline-danger.icon-link.justify-content-center.ls-n1px(type="button", @click="btnBlockWrite")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-up-outline.svg)")
+            | Write block
+          p.fs-14px.text-body-secondary.mt-2.mb-0 A wrong block 0 (config) can make the tag unreadable. See #[a(href="https://github.com/RfidResearchGroup/proxmark3/blob/master/doc/T5577_Guide.md", target="_blank", rel="noreferrer") T5577 Guide].
+  include /include/bootstrap5-navbar-content
+
+block script
+  script(type="module").
+    import { Buffer, ChameleonUltra, DeviceMode, FreqType, HidProxFormat, HidProxFormatName, LfHidProx, LfIoProx, LfJablotron, TagType, UltraResCode } from 'chameleon-ultra.js'
+    import Debug from 'chameleon-ultra.js/plugin/Debug'
+    import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
+    import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+    import _ from 'lodash'
+    import { computed, createApp, reactive, watch } from 'vue'
+    import { btnAdapterTips, loadPageStorage, savePageStorage, showLoading, swalConfirm, swalFire } from '@app/js/bootstrap5-utils.mjs'
+    import NavBar from '@app/js/bootstrap5-navbar.mjs'
+    import Swal from 'sweetalert2'
+
+    const ultraUsb = new ChameleonUltra()
+    await ultraUsb.use(new Debug())
+    await ultraUsb.use(new WebserialAdapter())
+    const ultraBle = new ChameleonUltra()
+    await ultraBle.use(new Debug())
+    await ultraBle.use(new WebbleAdapter())
+
+    const toHex = buf => _.toUpper(buf.toString('hex'))
+    const fromHex = str => Buffer.from(str, 'hex')
+    const WELL_KNOWN_KEYS = ['1DD00A11', '19920427', '51243648']
+    const NEW_KEY = Buffer.from('20206666', 'hex')
+
+    const hexField = (key, label, len, extra = {}) => ({ key, label, type: 'hex', len, placeholder: `${len / 2} bytes hex`, ...extra })
+    const intField = (key, label, max, extra = {}) => ({ key, label, type: 'int', max, ...extra })
+    const infoField = (key, label) => ({ key, label, type: 'text', readonly: true, optional: true })
+    // same format as proxmark3: 1410-nn-nnnn-nnnn
+    const jablotronPrinted = cn => _.padStart(`${cn}`, 10, '0').replace(/^(..)(....)(....)$/, '1410-$1-$2-$3')
+    const isHex = (str, len) => new RegExp(`^[\\dA-Fa-f]{${len}}$`).test(str)
+    const strOf = v => _.isNil(v) ? '' : `${v}`
+
+    const EM410X_RATE = {
+      [TagType.EM410X_16]: 'RF/16',
+      [TagType.EM410X_32]: 'RF/32',
+      [TagType.EM410X_64]: 'RF/64',
+    }
+
+    async function em410xScan (ultra) {
+      const { tagType, id } = await ultra.cmdEm410xScan()
+      if (tagType === TagType.EM410X_ELECTRA) return { proto: 'em410xElectra', form: { id: toHex(id) } }
+      return { proto: 'em410x', form: { id: toHex(id), rate: EM410X_RATE[tagType] ?? '' } }
+    }
+
+    const PROTOCOLS = {
+      auto: { name: 'Auto detect', scan: true },
+      em410x: {
+        name: 'EM410x',
+        tagType: TagType.EM410X,
+        fields: [hexField('id', 'ID', 10), infoField('rate', 'rate')],
+        defaults: { id: 'DEADBEEF88', rate: '' },
+        blockReason: f => [EM410X_RATE[TagType.EM410X_16], EM410X_RATE[TagType.EM410X_32]].includes(f.rate) ? `Cloning EM410x ${f.rate} is not implemented yet.` : null,
+        scan: em410xScan,
+        write: (u, f, oldKeys) => u.cmdEm410xWriteToT55xx(fromHex(f.id), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdEm410xSetEmuId(fromHex(f.id)),
+        getEmu: async u => ({ id: toHex(await u.cmdEm410xGetEmuId()), rate: '' }),
+      },
+      em410xElectra: {
+        name: 'EM410x Electra',
+        tagType: TagType.EM410X_ELECTRA,
+        fields: [hexField('id', 'ID', 26)],
+        defaults: { id: 'DEADBEEF880001020304050607' },
+        scan: em410xScan,
+        write: (u, f, oldKeys) => u.cmdEm410xElectraWriteToT55xx(fromHex(f.id), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdEm410xSetEmuId(fromHex(f.id)),
+        getEmu: async u => ({ id: toHex(await u.cmdEm410xGetEmuId()) }),
+      },
+      hidProx: {
+        name: 'HID Prox',
+        tagType: TagType.HIDProx,
+        fields: [
+          { key: 'format', label: 'format', type: 'select', options: _.map([...HidProxFormatName], ([value, text]) => ({ value, text })) },
+          intField('fc', 'FC', Number.MAX_SAFE_INTEGER),
+          intField('cn', 'CN', Number.MAX_SAFE_INTEGER),
+          intField('il', 'IL', Number.MAX_SAFE_INTEGER),
+          intField('oem', 'OEM', Number.MAX_SAFE_INTEGER),
+        ],
+        defaults: { format: HidProxFormat.H10301, fc: '118', cn: '1603', il: '0', oem: '0' },
+        toTag: f => ({ format: f.format, fc: _.toSafeInteger(f.fc), cn: _.toSafeInteger(f.cn), il: _.toSafeInteger(f.il), oem: _.toSafeInteger(f.oem) }),
+        fromTag: t => ({ format: t.format, fc: strOf(t.fc), cn: strOf(t.cn), il: strOf(t.il), oem: strOf(t.oem) }),
+        validate: f => { LfHidProx.toBuf(PROTOCOLS.hidProx.toTag(f)) },
+        // formats share bit lengths, so verifying a write must ask for the written format
+        scan: async (u, f) => ({ proto: 'hidProx', form: PROTOCOLS.hidProx.fromTag(await u.cmdHidProxScan(f?.format)) }),
+        write: (u, f, oldKeys) => u.cmdHidProxWriteToT55xx(PROTOCOLS.hidProx.toTag(f), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdHidProxSetEmu(PROTOCOLS.hidProx.toTag(f)),
+        getEmu: async u => PROTOCOLS.hidProx.fromTag(await u.cmdHidProxGetEmu()),
+      },
+      ioProx: {
+        name: 'ioProx',
+        tagType: TagType.ioProx,
+        fields: [intField('ver', 'ver', 0xFF), intField('fc', 'FC', 0xFF), intField('cn', 'CN', 0xFFFF), infoField('raw', 'raw')],
+        defaults: { ver: '1', fc: '1', cn: '1', raw: '' },
+        toTag: f => ({ ver: _.toSafeInteger(f.ver), fc: _.toSafeInteger(f.fc), cn: _.toSafeInteger(f.cn) }),
+        fromTag: t => ({ ver: strOf(t.ver), fc: strOf(t.fc), cn: strOf(t.cn), raw: toHex(t.raw) }),
+        scan: async u => ({ proto: 'ioProx', form: PROTOCOLS.ioProx.fromTag(await u.cmdIoProxScan()) }),
+        write: (u, f, oldKeys) => u.cmdIoProxWriteToT55xx(fromHex(f.raw), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdIoProxSetEmu(fromHex(f.raw)),
+        getEmu: async u => PROTOCOLS.ioProx.fromTag(await u.cmdIoProxGetEmu()),
+      },
+      viking: {
+        name: 'Viking',
+        tagType: TagType.Viking,
+        fields: [hexField('id', 'ID', 8)],
+        defaults: { id: 'DEADBEEF' },
+        scan: async u => ({ proto: 'viking', form: { id: toHex(await u.cmdVikingScan()) } }),
+        write: (u, f, oldKeys) => u.cmdVikingWriteToT55xx(fromHex(f.id), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdVikingSetEmuId(fromHex(f.id)),
+        getEmu: async u => ({ id: toHex(await u.cmdVikingGetEmuId()) }),
+      },
+      pac: {
+        name: 'PAC/Stanley',
+        tagType: TagType.PAC,
+        fields: [{ key: 'cn', label: 'CN', type: 'text', len: 8, placeholder: '8 ASCII characters' }],
+        defaults: { cn: 'CARD0001' },
+        scan: async u => ({ proto: 'pac', form: { cn: (await u.cmdPacScan()).cn } }),
+        write: (u, f, oldKeys) => u.cmdPacWriteToT55xx({ cn: f.cn }, NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdPacSetEmu({ cn: f.cn }),
+        getEmu: async u => ({ cn: (await u.cmdPacGetEmu()).cn }),
+      },
+      jablotron: {
+        name: 'Jablotron',
+        tagType: TagType.Jablotron,
+        fields: [hexField('id', 'ID', 10), infoField('printed', 'printed')],
+        defaults: { id: '0000112233', printed: '' },
+        validate: f => { LfJablotron.idOrFail(fromHex(f.id)) },
+        scan: async u => ({ proto: 'jablotron', form: { id: toHex((await u.cmdJablotronScan()).id) } }),
+        write: (u, f, oldKeys) => u.cmdJablotronWriteToT55xx(fromHex(f.id), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdJablotronSetEmu(fromHex(f.id)),
+        getEmu: async u => ({ id: toHex((await u.cmdJablotronGetEmu()).id) }),
+      },
+      idteck: {
+        name: 'IDTECK',
+        tagType: TagType.IDTECK,
+        fields: [intField('cn', 'CN', 0xFFFFFF, { optional: true, placeholder: 'CN or raw' }), hexField('raw', 'raw', 16, { optional: true })],
+        defaults: { cn: '12345', raw: '' },
+        validate: f => { if (f.cn === '' && f.raw === '') throw new Error('CN or raw is required') },
+        toTag: f => f.cn !== '' ? { cn: _.toSafeInteger(f.cn) } : fromHex(f.raw),
+        write: (u, f, oldKeys) => u.cmdIdteckWriteToT55xx(PROTOCOLS.idteck.toTag(f), NEW_KEY, oldKeys),
+        setEmu: (u, f) => u.cmdIdteckSetEmu(PROTOCOLS.idteck.toTag(f)),
+        getEmu: async u => {
+          const { raw, cn } = await u.cmdIdteckGetEmu()
+          return { cn: strOf(cn), raw: toHex(raw) }
+        },
+      },
+      pyramid: {
+        name: 'Farpointe/Pyramid',
+        // TODO: read-only until the firmware adds cmds to set/get emu and write t55xx
+        fields: [infoField('len', 'length'), infoField('fc', 'FC'), infoField('cn', 'CN'), infoField('raw', 'raw')],
+        defaults: { len: '', fc: '', cn: '', raw: '' },
+        scan: async u => {
+          const { raw, len, fc, cn } = await u.cmdPyramidScan()
+          return { proto: 'pyramid', form: { len: strOf(len), fc: strOf(fc), cn: strOf(cn), raw: toHex(raw) } }
+        },
+      },
+      em4x05: {
+        name: 'EM4x05/EM4x69',
+        // TODO: read-only until the firmware adds cmds to emulate and write em4x05
+        fields: [infoField('type', 'type'), infoField('uid', 'UID'), infoField('config', 'config')],
+        defaults: { type: '', uid: '', config: '' },
+        scan: async u => {
+          const { config, uid, uidHi, isEm4x69 } = await u.cmdEm4x05Scan()
+          const hex8 = n => _.toUpper(_.padStart(n.toString(16), 8, '0'))
+          return {
+            proto: 'em4x05',
+            form: { type: isEm4x69 ? 'EM4x69' : 'EM4x05', uid: isEm4x69 ? `${hex8(uidHi)}${hex8(uid)}` : hex8(uid), config: hex8(config) },
+          }
+        },
+      },
+    }
+    const AUTO_SCAN_ORDER = ['em410x', 'hidProx', 'ioProx', 'viking', 'pac', 'jablotron', 'pyramid', 'em4x05']
+    const protoByTagType = new Map(_.chain(PROTOCOLS).toPairs().filter(([, p]) => !_.isNil(p.tagType)).map(([k, p]) => [p.tagType, k]).value())
+
+    function isValidField (f, v) {
+      v = strOf(v)
+      if (f.readonly || (f.optional && v === '')) return true
+      if (f.type === 'hex') return isHex(v, f.len)
+      if (f.type === 'int') return /^\d+$/.test(v) && _.toNumber(v) <= f.max
+      if (f.type === 'text') return v.length === f.len && _.every(v, ch => ch.charCodeAt(0) < 0x80)
+      return true
+    }
+
+    window.vm = createApp({
+      components: { NavBar },
+      setup () {
+        const ls = reactive({ adapter: 'ble' })
+        const ss = reactive({
+          advanced: false,
+          blk: { page: 0, block: 1, data: '00000000', key: '' },
+          forms: _.mapValues(_.pickBy(PROTOCOLS, 'defaults'), p => ({ ...p.defaults })),
+          keys: WELL_KNOWN_KEYS.join('\n'),
+          name: '',
+          proto: 'auto',
+          slot: 0,
+        })
+
+        loadPageStorage(localStorage, ls)
+        loadPageStorage(sessionStorage, ss)
+        watch(ls, () => { savePageStorage(localStorage, ls) }, { deep: true })
+        watch(ss, () => { savePageStorage(sessionStorage, ss) }, { deep: true })
+
+        const ultra = computed(() => ls.adapter === 'usb' ? ultraUsb : ultraBle)
+        const proto = computed(() => PROTOCOLS[ss.proto] ?? PROTOCOLS.auto)
+        const form = computed(() => ss.forms[ss.proto] ?? {})
+        const blockReason = computed(() => proto.value.blockReason?.(form.value))
+
+        const logError = err => { ultra.value.emitter.emit('error', err) }
+        const fieldClass = f => f.readonly ? 'bg-body-secondary' : (isValidField(f, form.value[f.key]) ? 'is-valid' : 'is-invalid')
+
+        function assertForm () {
+          if (blockReason.value) throw new Error(blockReason.value)
+          for (const f of proto.value.fields ?? []) {
+            if (!isValidField(f, form.value[f.key])) throw new Error(`Invalid ${f.label}`)
+          }
+          proto.value.validate?.(form.value)
+        }
+
+        function isValidKeys (str) {
+          return /^([\dA-Fa-f]{8}\s*)+$/.test(str)
+        }
+
+        function t55xxGetKeys () {
+          const keys = _.chain(Buffer.from(ss.keys, 'hex').chunk(4))
+            .filter(key => Buffer.isBuffer(key) && key.length === 4)
+            .uniqWith(Buffer.equals)
+            .value()
+          if (keys.length === 0) throw new Error('No keys found')
+          return keys
+        }
+
+        function applyScanResult ({ proto: key, form: scanned }) {
+          ss.forms[key] = { ...PROTOCOLS[key].defaults, ...scanned }
+          ss.proto = key
+        }
+
+        async function scanAuto () {
+          for (const key of AUTO_SCAN_ORDER) {
+            try {
+              return await PROTOCOLS[key].scan(ultra.value)
+            } catch (err) {
+              // INVALID_CMD: not supported by older firmware
+              if (![UltraResCode.LF_TAG_NO_FOUND, UltraResCode.INVALID_CMD].includes(err.status)) throw err
+            }
+          }
+          throw new Error('No supported LF tag found')
+        }
+
+        async function btnScanTag () {
+          try {
+            showLoading({ text: 'Scanning tag...' })
+            applyScanResult(ss.proto === 'auto' ? await scanAuto() : await proto.value.scan(ultra.value))
+            Swal.close()
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Scan failed', text: err.message })
+          }
+        }
+
+        async function btnT55xxWrite () {
+          try {
+            assertForm()
+            const msg1 = 'Replace T55xx tag data?'
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+            showLoading({ text: 'Writing tag...' })
+            const written = { ...form.value }
+            await proto.value.write(ultra.value, written, t55xxGetKeys())
+            if (proto.value.scan) {
+              const { form: scanned } = await proto.value.scan(ultra.value, written)
+              const editable = _.filter(proto.value.fields, f => !f.readonly)
+              const norm = (f, v) => f.type === 'hex' ? _.toUpper(strOf(v)) : strOf(v)
+              const mismatch = _.find(editable, f => norm(f, scanned[f.key]) !== norm(f, written[f.key]))
+              if (mismatch) throw new Error(`${mismatch.label} mismatch after write, scanned = ${scanned[mismatch.key]}`)
+            }
+            await swalFire({ icon: 'success', title: 'Write success' })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Write failed', text: err.message })
+          }
+        }
+
+        async function btnKeysReset () {
+          const msg1 = 'Replace the key list with defaults?'
+          if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+          ss.keys = WELL_KNOWN_KEYS.join('\n')
+        }
+
+        async function btnEmuRead () {
+          const { slot } = ss
+          try {
+            showLoading({ text: 'Loading emulator' })
+            await ultra.value.cmdSlotSetActive(slot)
+            const lfTagType = (await ultra.value.cmdSlotGetInfo())[slot]?.lfTagType
+            const key = protoByTagType.get(lfTagType)
+            if (_.isNil(key)) throw new Error(`Unsupported LF tag type: ${TagType[lfTagType] ?? lfTagType}`)
+            ss.forms[key] = { ...PROTOCOLS[key].defaults, ...await PROTOCOLS[key].getEmu(ultra.value) }
+            ss.proto = key
+            ss.name = await ultra.value.cmdSlotGetFreqName(slot, FreqType.LF) ?? ''
+            await swalFire({ icon: 'success', title: 'Load success' })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Load failed', text: err.message })
+          }
+        }
+
+        async function btnEmuWrite () {
+          const { name, slot } = ss
+          try {
+            assertForm()
+            if (Buffer.from(name ?? '').length > 32) throw new Error('slot name is longer than 32 bytes') // before resetting slot
+            const slotName = await ultra.value.cmdSlotGetFreqName(slot, FreqType.LF) ?? '(no name)'
+            const msg1 = `Replace slot ${slot + 1} "${slotName}"?`
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+            showLoading({ text: 'Emulating tag...' })
+            await ultra.value.cmdChangeDeviceMode(DeviceMode.TAG)
+            await ultra.value.slotChangeTagTypeAndActive(slot, null, proto.value.tagType) // reset slot
+            if (_.isString(name) && name.length > 0) await ultra.value.cmdSlotSetFreqName(slot, FreqType.LF, name)
+            await proto.value.setEmu(ultra.value, { ...form.value })
+            await ultra.value.cmdSlotSaveSettings()
+            await swalFire({ icon: 'success', title: 'Emulate success' })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Emulate failed', text: err.message })
+          }
+        }
+
+        async function btnEmuReset () {
+          const { slot } = ss
+          try {
+            showLoading({ text: 'Resetting...' })
+            const slotName = await ultra.value.cmdSlotGetFreqName(slot, FreqType.LF) ?? '(no name)'
+            const msg1 = `Reset slot ${slot + 1} "${slotName}" to EM410x?`
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+            showLoading({ text: 'Resetting...' })
+            await ultra.value.cmdChangeDeviceMode(DeviceMode.TAG)
+            await ultra.value.slotChangeTagTypeAndActive(slot, null, TagType.EM410X) // reset slot
+            await swalFire({ icon: 'success', title: 'Reset success' })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Reset failed', text: err.message })
+          }
+        }
+
+        async function btnBlockWrite () {
+          const { page, block, data, key } = ss.blk
+          try {
+            if (!isHex(data, 8)) throw new Error('Invalid data')
+            if (key !== '' && !isHex(key, 8)) throw new Error('Invalid key')
+            const msg1 = `Overwrite page ${page} block ${block}?`
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+            showLoading({ text: 'Writing block...' })
+            await ultra.value.cmdLfT55xxWriteBlock({
+              block,
+              data: fromHex(data),
+              key: key === '' ? undefined : fromHex(key),
+              page1: page === 1,
+            })
+            await swalFire({ icon: 'success', title: 'Write success' })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Write failed', text: err.message })
+          }
+        }
+
+        watch(() => _.map(['ver', 'fc', 'cn'], k => ss.forms.ioProx?.[k]).concat(ss.forms.ioProx), (cur, old) => {
+          const f = _.last(cur)
+          if (!f || (f !== _.last(old) && f.raw !== '')) return // keep the scanned raw
+          const { fields, toTag } = PROTOCOLS.ioProx
+          f.raw = _.every(fields, d => isValidField(d, f[d.key])) ? toHex(LfIoProx.toRaw(toTag(f))) : ''
+        }, { immediate: true })
+        // editing one field clears the other, so the edited one is sent
+        watch(() => [ss.forms.idteck, ss.forms.idteck?.cn, ss.forms.idteck?.raw], ([f, cn, raw], [f0, cn0, raw0]) => {
+          if (!f || f !== f0) return // scanned or loaded
+          if (cn !== cn0 && cn !== '') f.raw = ''
+          else if (raw !== raw0 && raw !== '') f.cn = ''
+        })
+        watch(() => ss.forms.jablotron, f => {
+          if (!f) return
+          f.printed = isValidField(PROTOCOLS.jablotron.fields[0], f.id) ? jablotronPrinted(LfJablotron.fromId(fromHex(f.id)).cn) : ''
+        }, { deep: true, immediate: true })
+        watch(() => ss.blk.page, page => { if (page === 1 && ss.blk.block > 3) ss.blk.block = 0 })
+
+        return {
+          blockReason,
+          btnAdapterTips,
+          btnBlockWrite,
+          btnEmuRead,
+          btnEmuReset,
+          btnEmuWrite,
+          btnKeysReset,
+          btnScanTag,
+          btnT55xxWrite,
+          fieldClass,
+          form,
+          isHex,
+          isValidKeys,
+          ls,
+          proto,
+          protocols: PROTOCOLS,
+          ss,
+          ultra,
+        }
+      },
+    }).mount('#app')

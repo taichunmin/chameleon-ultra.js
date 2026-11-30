@@ -3,6 +3,8 @@ import * as _ from 'lodash-es'
 import { type Class } from 'type-fest'
 
 import {
+  HidProxFormat,
+  HidProxFormatLimit,
   Mf1KeyType,
   type AnimationMode,
   type BatteryCondition,
@@ -11,12 +13,11 @@ import {
   type Hf14aBccMode,
   type Hf14aCascadeLevelMode,
   type Hf14aRatsMode,
-  type HidProxFormat,
   type Mf1EmuWriteMode,
   type MfuEmuWriteMode,
   type TagType,
 } from './enums'
-import { type HidProxTag, type Mf1AcquireStaticEncryptedNestedRes } from './types'
+import { type Em4x05Tag, type HidProxTag, type IdteckTag, type IoProxTag, type JablotronTag, type Mf1AcquireStaticEncryptedNestedRes, type OptionalHidProxTag, type PacTag, type PyramidTag } from './types'
 
 function bufUnpackToClass <T> (buf: Buffer, format: string, Type: Class<T>): T {
   return new Type(...buf.unpack<ConstructorParameters<typeof Type>>(format))
@@ -347,7 +348,17 @@ export class Mf1AcquireHardNestedRes {
   }
 }
 
-export class HidProxScanRes implements HidProxTag {
+function readByteAtBit (buf: Buffer, bitOffset: number): number {
+  return (buf.readUInt16BE(bitOffset >>> 3) >>> (8 - (bitOffset & 7))) & 0xFF
+}
+
+function writeByteAtBit (buf: Buffer, bitOffset: number, val: number): void {
+  const [offset, shift] = [bitOffset >>> 3, 8 - (bitOffset & 7)]
+  buf.writeUInt16BE((buf.readUInt16BE(offset) & ~(0xFF << shift)) | ((val & 0xFF) << shift), offset)
+}
+
+/** Helpers of HID Prox tag. */
+export class LfHidProx implements HidProxTag {
   format: HidProxFormat
   fc: number
   cn: number
@@ -358,9 +369,230 @@ export class HidProxScanRes implements HidProxTag {
     ;[this.format, this.fc, this.cn, this.il, this.oem] = [format, fc, cn1 * 0x100000000 + cn2, il, oem]
   }
 
-  static fromCmd3002 (buf: Buffer): HidProxScanRes {
-    bufIsLenOrFail(buf, 13, 'buf')
-    return bufUnpackToClass(buf, '!BIBIBH', HidProxScanRes)
+  static fromCmd3002 (buf: Buffer): LfHidProx {
+    // scan returns 16 bytes, get emu returns 13 bytes
+    if (!Buffer.isBuffer(buf) || buf.length < 13) throw new TypeError('buf must be a Buffer with length of at least 13.')
+    return bufUnpackToClass(buf.subarray(0, 13), '!BIBIBH', LfHidProx)
+  }
+
+  static validOrFail (tag: OptionalHidProxTag): HidProxTag {
+    if (Buffer.isBuffer(tag) || !_.isObject(tag)) throw new TypeError('tag must be an object.')
+    const filled = _.defaults({ ...tag }, { format: HidProxFormat.H10301, fc: 0, il: 0, oem: 0 })
+    for (const k of ['format', 'fc', 'cn', 'il', 'oem'] as const) {
+      if (!_.isSafeInteger(filled[k])) throw new TypeError(`${k} of tag must be an integer.`)
+    }
+
+    const fmtlimit = HidProxFormatLimit.get(filled.format) ?? [0xFFFFFFFF, 0xFFFFFFFFFF, 0xFF, 0xFFFF] // sizes of payload
+    if (filled.fc < 0 || filled.fc > fmtlimit[0]) throw new RangeError(`Facility must between 0 and ${fmtlimit[0]}`)
+    if (filled.cn < 0 || filled.cn > fmtlimit[1]) throw new RangeError(`Card Number must between 0 and ${fmtlimit[1]}`)
+    if (filled.il < 0 || filled.il > fmtlimit[2]) throw new RangeError(`Issue Level must between 0 and ${fmtlimit[2]}`)
+    if (filled.oem < 0 || filled.oem > fmtlimit[3]) throw new RangeError(`OEM must between 0 and ${fmtlimit[3]}`)
+    return filled
+  }
+
+  /**
+   * Encode HID Prox tag to the payload of cmd.
+   * @param tag - The HID Prox tag.
+   * @returns The 13 bytes payload.
+   * @throws TypeError if `tag` is not an object, or a field is not an integer.
+   * @throws RangeError if a field exceeds the limit of the format.
+   */
+  static toBuf (tag: OptionalHidProxTag): Buffer {
+    const { format, fc, cn, il, oem } = LfHidProx.validOrFail(tag)
+    return Buffer.pack('!BIBIBH', format, fc, Math.trunc(cn / 0x100000000), cn & 0xFFFFFFFF, il, oem)
+  }
+}
+
+/** Helpers of ioProx tag. */
+export class LfIoProx implements IoProxTag {
+  ver: number
+  fc: number
+  cn: number
+  raw: Buffer
+
+  constructor (ver: number, fc: number, cn: number, raw: Buffer) {
+    ;[this.ver, this.fc, this.cn, this.raw] = [ver, fc, cn, raw]
+  }
+
+  static fromCmd3010 (buf: Buffer): LfIoProx {
+    bufIsLenOrFail(buf, 16, 'buf')
+    return bufUnpackToClass(buf.subarray(0, 12), '!BBH8s', LfIoProx)
+  }
+
+  /**
+   * Decode the 8 bytes Raw Frame to ioProx Fields.
+   * @param raw - The 8 bytes Raw Frame.
+   * @returns The ioProx Fields.
+   */
+  static fromRaw (raw: Buffer): Omit<IoProxTag, 'raw'> {
+    bufIsLenOrFail(raw, 8, 'raw')
+    return { ver: readByteAtBit(raw, 27), fc: readByteAtBit(raw, 18), cn: (readByteAtBit(raw, 36) << 8) | readByteAtBit(raw, 45) }
+  }
+
+  /**
+   * Encode ioProx Fields to the 8 bytes Raw Frame. Port of `ioprox_encode_params_to_data` in firmware: 7 bytes in 8+1 bit framing.
+   * @param tag - The ioProx Fields.
+   * @returns The 8 bytes Raw Frame.
+   */
+  static toRaw ({ ver, fc, cn }: Omit<IoProxTag, 'raw'>): Buffer {
+    const bytes = [0x00, 0xF0, fc, ver, cn >>> 8, cn & 0xFF]
+    bytes.push((0xFF - (_.sum(bytes.slice(1)) & 0xFF)) & 0xFF)
+    const raw = Buffer.alloc(8)
+    for (let i = 0; i < 7; i++) {
+      writeByteAtBit(raw, i * 9, bytes[i])
+      if (i > 0) raw.writeBitMSB(1, i * 9 + 8) // separator, 0 after SOF
+    }
+    raw.writeBitMSB(1, 63)
+    return raw
+  }
+
+  /**
+   * Encode ioProx tag to the payload of cmd.
+   * @param tag - The 8 bytes Raw Frame (kept as is), or the ioProx Fields (`raw` is ignored).
+   * @returns The 16 bytes payload.
+   */
+  static toBuf (tag: Buffer | Omit<IoProxTag, 'raw'>): Buffer {
+    let fields: Omit<IoProxTag, 'raw'>
+    let raw: Buffer
+    if (Buffer.isBuffer(tag)) {
+      raw = tag
+      fields = LfIoProx.fromRaw(raw)
+    } else {
+      const { ver, fc, cn } = (tag ?? {}) as Partial<IoProxTag>
+      if (!_.isSafeInteger(ver) || !_.isSafeInteger(fc) || !_.isSafeInteger(cn)) throw new TypeError('tag must be a Buffer or { ver, fc, cn }.')
+      fields = { ver, fc, cn } as Omit<IoProxTag, 'raw'>
+      if (fields.ver < 0 || fields.ver > 0xFF) throw new RangeError('Version must between 0 and 255')
+      if (fields.fc < 0 || fields.fc > 0xFF) throw new RangeError('Facility must between 0 and 255')
+      if (fields.cn < 0 || fields.cn > 0xFFFF) throw new RangeError('Card Number must between 0 and 65535')
+      raw = LfIoProx.toRaw(fields)
+    }
+    return Buffer.concat([Buffer.pack('!BBH', fields.ver, fields.fc, fields.cn), raw, Buffer.alloc(4)])
+  }
+}
+
+/** Helpers of PAC/Stanley tag. */
+export class LfPac {
+  /**
+   * Decode the 8 bytes Tag ID of PAC/Stanley tag.
+   * @param id - The 8 bytes Tag ID of PAC/Stanley tag.
+   * @returns The Tag ID and the card number.
+   */
+  static fromId (id: Buffer): PacTag {
+    bufIsLenOrFail(id, 8, 'id')
+    return { id, cn: id.toString('latin1') }
+  }
+
+  /**
+   * Encode PAC/Stanley tag to the 8 bytes Tag ID.
+   * @param tag - The 8 bytes Tag ID, or `{ cn }` with 8 ASCII characters card number.
+   * @returns The 8 bytes Tag ID.
+   */
+  static toId (tag: Buffer | Omit<PacTag, 'id'>): Buffer {
+    let id: Buffer
+    if (Buffer.isBuffer(tag)) id = tag
+    else if (_.isString((tag as Partial<PacTag>)?.cn)) id = Buffer.from(tag.cn, 'utf8') // non-ASCII chars become bytes > 0x7F
+    else throw new TypeError('tag must be a Buffer or { cn }.')
+    if (_.some(id, b => b > 0x7F)) throw new TypeError('tag must be 7-bit ASCII.')
+    bufIsLenOrFail(id, 8, 'tag')
+    return id
+  }
+}
+
+/** Helpers of Jablotron tag. */
+export class LfJablotron {
+  /**
+   * Decode the 5 bytes Tag ID of Jablotron tag. Nibbles above 9 are not rejected, same as Proxmark3 `getJablontronCardId`.
+   * @param id - The 5 bytes Tag ID of Jablotron tag.
+   * @returns The Tag ID and the card number.
+   */
+  static fromId (id: Buffer): JablotronTag {
+    bufIsLenOrFail(id, 5, 'id')
+    let cn = 0
+    for (const b of id) cn = cn * 100 + (b >>> 4) * 10 + (b & 0xF)
+    return { id, cn }
+  }
+
+  /**
+   * Assert that the Tag ID of Jablotron is valid.
+   * @param id - The 5 bytes Tag ID (first byte `0x00` ~ `0x7F`).
+   */
+  static idOrFail (id: Buffer): void {
+    bufIsLenOrFail(id, 5, 'id')
+    if (id[0] > 0x7F) throw new RangeError('The first bit of id must be 0') // required by the firmware decoder
+  }
+}
+
+/** Helpers of IDTECK tag. */
+export class LfIdteck {
+  static readonly #PREAMBLE = 0x4944544B
+
+  static #checksum (lo3: number): number {
+    return ((lo3 >>> 16) + (lo3 >>> 8) + lo3) & 0xFF
+  }
+
+  /**
+   * Decode the 8 bytes Raw Frame of IDTECK tag.
+   * @param raw - The 8 bytes Raw Frame.
+   * @returns The Raw Frame and the card number, `cn` is omitted if the preamble or checksum is invalid.
+   */
+  static fromRaw (raw: Buffer): IdteckTag {
+    bufIsLenOrFail(raw, 8, 'raw')
+    const payload = raw.readUInt32BE(4)
+    const lo3 = payload & 0xFFFFFF
+    if (raw.readUInt32BE(0) !== LfIdteck.#PREAMBLE || (payload >>> 24) !== LfIdteck.#checksum(lo3)) return { raw }
+    const cn = ((lo3 >>> 16) & 0xFF) | (((lo3 >>> 8) & 0xFF) << 8) | ((lo3 & 0xFF) << 16)
+    return { raw, cn }
+  }
+
+  /**
+   * Encode IDTECK tag to the 8 bytes Raw Frame.
+   * @param tag - The 8 bytes Raw Frame (returned as is), or `{ cn }` with 24 bits card number.
+   * @returns The 8 bytes Raw Frame.
+   */
+  static toRaw (tag: Buffer | Required<Omit<IdteckTag, 'raw'>>): Buffer {
+    if (Buffer.isBuffer(tag)) {
+      bufIsLenOrFail(tag, 8, 'tag')
+      return tag
+    }
+    const cn = (tag as Partial<IdteckTag>)?.cn as number
+    if (!_.isSafeInteger(cn)) throw new TypeError('tag must be a Buffer or { cn }.')
+    if (cn < 0 || cn > 0xFFFFFF) throw new RangeError('Card Number must between 0 and 16777215')
+    const reversed = ((cn & 0xFF) << 16) | (((cn >>> 8) & 0xFF) << 8) | ((cn >>> 16) & 0xFF)
+    return Buffer.pack('!II', LfIdteck.#PREAMBLE, ((LfIdteck.#checksum(reversed) << 24) | reversed) >>> 0)
+  }
+}
+
+/** Helpers of Farpointe/Pyramid tag. */
+export class LfPyramid {
+  /** Port of `pyramid_decode` in the official Python CLI (mirrors Proxmark `demodPyramid`). */
+  static fromRaw (raw: Buffer): PyramidTag {
+    bufIsLenOrFail(raw, 16, 'raw')
+    const bits = Buffer.alloc(14) // strip odd parity: 15 groups of 7 data bits
+    for (let i = 0; i < 15; i++) writeByteAtBit(bits, i * 7, raw[i + 1] & 0xFE)
+    const readU16AtBit = (bitOffset: number): number => (readByteAtBit(bits, bitOffset) << 8) | readByteAtBit(bits, bitOffset + 8)
+    const firstByte = bits.findIndex(b => b > 0)
+    const len = 97 - (firstByte < 0 ? 105 : firstByte * 8 + Math.clz32(bits[firstByte]) - 24) // 105 bits - leading zeros - 8
+    if (len === 26) return { raw, len, fc: readByteAtBit(bits, 73), cn: readU16AtBit(81) }
+    if (len === 45) return { raw, len: 42, fc: readU16AtBit(53) >>> 6, cn: readU16AtBit(63) * 0x10000 + readU16AtBit(79) }
+    return { raw, len, cn: readU16AtBit(81) }
+  }
+}
+
+/** Helpers of EM4x05/EM4x69 tag. */
+export class LfEm4x05 implements Em4x05Tag {
+  config: number
+  uid: number
+  uidHi: number
+  isEm4x69: boolean
+
+  constructor (config: number, uid: number, uidHi: number, isEm4x69: boolean) {
+    ;[this.config, this.uid, this.uidHi, this.isEm4x69] = [config, uid, uidHi, isEm4x69]
+  }
+
+  static fromCmd3030 (buf: Buffer): LfEm4x05 {
+    // the official CLI expects a trailing uid_block, which firmware does not send yet
+    if (!Buffer.isBuffer(buf) || buf.length < 13) throw new TypeError('buf must be a Buffer with length of at least 13.')
+    return bufUnpackToClass(buf.subarray(0, 13), '!III?', LfEm4x05)
   }
 }
 

@@ -11,6 +11,7 @@ import {
   DeviceMode,
   DeviceModel,
   FreqType,
+  HidProxFormat,
   Mf1EmuWriteMode,
   Mf1KeyType,
   Mf1PrngType,
@@ -109,6 +110,356 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
 
     // assert
     expect(adapter.recv).toEqual([Buffer.from('11ef 03e9 0000 0001 13 00 00', 'hex')])
+  })
+
+  describe('LF reader/emulator cmds', () => {
+    const MODE_RESP = '11ef 03e9 0068 0000 ac 00'
+    const MODE_REQ = '11ef 03e9 0000 0001 13 01 ff'
+    // raw computed by a Python port of firmware ioprox_encode_params_to_data
+    const ioProx = { ver: 0x00, fc: 0x01, cn: 0x0203, raw: Buffer.from('0078406010281c27', 'hex') }
+    const newKey = Buffer.from('20206666', 'hex')
+    const oldKeys = [Buffer.from('51243648', 'hex')]
+
+    test('#cmdHidProxScan() sends auto format and accepts 16 bytes', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bba 0040 0010 eb 01000000760000000643000000000000 40', 'hex'))
+      const actual = await ultra.cmdHidProxScan()
+      expect(actual).toMatchObject({ format: HidProxFormat.H10301, fc: 118, cn: 1603, il: 0, oem: 0 })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bba 0000 0001 3a 00 00', 'hex'),
+      ])
+    })
+
+    test('#cmdHidProxScan() sends the given format', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bba 0040 0010 eb 02000000760000000643000000000000 3f', 'hex'))
+      const actual = await ultra.cmdHidProxScan(HidProxFormat.IND26)
+      expect(actual).toMatchObject({ format: HidProxFormat.IND26, fc: 118, cn: 1603 })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bba 0000 0001 3a 02 fe', 'hex'),
+      ])
+    })
+
+    test('#cmdHidProxWriteToT55xx() and #cmdHidProxSetEmu() throw on invalid tag', async () => {
+      for (const tag of [undefined, null, {}, { cn: '1603' }, { cn: 1.5 }, { cn: 1, fc: 'a' }, { cn: 1, il: null }, { cn: 1, oem: 1.5 }, Buffer.alloc(13)]) {
+        await expect(ultra.cmdHidProxWriteToT55xx(tag as any, newKey, oldKeys)).rejects.toThrow(TypeError)
+        await expect(ultra.cmdHidProxSetEmu(tag as any)).rejects.toThrow(TypeError)
+      }
+      expect(adapter.recv).toEqual([])
+    })
+
+    test('#cmdHidProxSetEmu() throws on field out of range of unknown format', async () => {
+      for (const tag of [{ cn: -1 }, { cn: 0x10000000000 }, { cn: 1, fc: 0x100000000 }, { cn: 1, il: 0x100 }, { cn: 1, oem: 0x10000 }]) {
+        await expect(ultra.cmdHidProxSetEmu({ format: 99 as HidProxFormat, ...tag })).rejects.toThrow(RangeError)
+      }
+      expect(adapter.recv).toEqual([])
+    })
+
+    test('LF write to T55xx throws on invalid id', async () => {
+      for (const id of [undefined, null, {}, 'deadbeef', Buffer.alloc(0), Buffer.alloc(7)] as any[]) {
+        await expect(ultra.cmdEm410xWriteToT55xx(id, newKey, oldKeys)).rejects.toThrow(TypeError)
+        await expect(ultra.cmdEm410xElectraWriteToT55xx(id, newKey, oldKeys)).rejects.toThrow(TypeError)
+        await expect(ultra.cmdVikingWriteToT55xx(id, newKey, oldKeys)).rejects.toThrow(TypeError)
+        await expect(ultra.cmdIdteckWriteToT55xx(id, newKey, oldKeys)).rejects.toThrow(TypeError)
+        await expect(ultra.cmdPacWriteToT55xx(id, newKey, oldKeys)).rejects.toThrow(TypeError)
+        await expect(ultra.cmdJablotronWriteToT55xx(id, newKey, oldKeys)).rejects.toThrow(TypeError)
+      }
+      expect(adapter.recv).toEqual([])
+    })
+
+    test('#cmdHidProxScan() rejects on LF_TAG_NO_FOUND', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bba 0041 0000 fa 00', 'hex'))
+      await expect(ultra.cmdHidProxScan()).rejects.toThrow('LF tag not found')
+    })
+
+    test('#cmdHidProxScan() rejects on unknown status', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bba 0043 0000 f8 00', 'hex'))
+      await expect(ultra.cmdHidProxScan()).rejects.toThrow('Unknown status code: 67')
+    })
+
+    test('#cmdIoProxScan()', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc2 0040 0010 e3 00010203001122334455667700000000 1e', 'hex'))
+      const actual = await ultra.cmdIoProxScan()
+      expect(actual).toMatchObject({ ver: 0, fc: 1, cn: 0x0203, raw: Buffer.from('0011223344556677', 'hex') })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bc2 0000 0001 32 00 00', 'hex'),
+      ])
+    })
+
+    test('#cmdIoProxWriteToT55xx() encodes ioProx Fields', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc3 0040 0000 f2 00', 'hex'))
+      await ultra.cmdIoProxWriteToT55xx({ ver: 0, fc: 1, cn: 0x0203 }, newKey, oldKeys)
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bc3 0000 0018 1a 000102030078406010281c27000000002020666651243648 68', 'hex'),
+      ])
+    })
+
+    test('#cmdIoProxWriteToT55xx() sends Raw Frame as is', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc3 0040 0000 f2 00', 'hex'))
+      await ultra.cmdIoProxWriteToT55xx(Buffer.from('0078406010281c26', 'hex'), newKey, oldKeys) // not canonical
+      expect(adapter.recv[1]).toEqual(Buffer.from('11ef 0bc3 0000 0018 1a 000102030078406010281c26000000002020666651243648 69', 'hex'))
+    })
+
+    test('#cmdIoProxWriteToT55xx() ignores raw of object', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc3 0040 0000 f2 00', 'hex'))
+      const tag = { ...ioProx, raw: Buffer.from('0078406010281c26', 'hex') }
+      await ultra.cmdIoProxWriteToT55xx(tag, newKey, oldKeys)
+      expect(adapter.recv[1]).toEqual(Buffer.from('11ef 0bc3 0000 0018 1a 000102030078406010281c27000000002020666651243648 68', 'hex'))
+    })
+
+    test('#cmdIoProxWriteToT55xx() throws on invalid tag', async () => {
+      for (const tag of [undefined, null, {}, { cn: 3 }, { raw: ioProx.raw }, Buffer.alloc(7)]) {
+        await expect(ultra.cmdIoProxWriteToT55xx(tag as any, newKey, oldKeys)).rejects.toThrow(TypeError)
+      }
+    })
+
+    test('#cmdIoProxDecodeRaw()', async () => {
+      adapter.send.push(Buffer.from('11ef 0bc4 0068 0010 b9 00010203001122334455667700000000 1e', 'hex'))
+      const actual = await ultra.cmdIoProxDecodeRaw(Buffer.from('0011223344556677', 'hex'))
+      expect(actual).toMatchObject({ ver: 0, fc: 1, cn: 0x0203 })
+      expect(adapter.recv).toEqual([Buffer.from('11ef 0bc4 0000 0008 29 0011223344556677 24', 'hex')])
+    })
+
+    test('#cmdIoProxDecodeRaw() rejects on CMD_ERR', async () => {
+      adapter.send.push(Buffer.from('11ef 0bc4 0075 0000 bc 00', 'hex'))
+      await expect(ultra.cmdIoProxDecodeRaw(Buffer.alloc(8))).rejects.toThrow('Cmd execution failed')
+    })
+
+    test('#cmdIoProxComposeId()', async () => {
+      adapter.send.push(Buffer.from('11ef 0bc5 0068 0010 b8 0102030300781234567890ab00000000 30', 'hex'))
+      const actual = await ultra.cmdIoProxComposeId({ ver: 1, fc: 2, cn: 3 })
+      expect(actual).toMatchObject({ ver: 1, fc: 2, cn: 0x0303 })
+      expect(adapter.recv).toEqual([Buffer.from('11ef 0bc5 0000 0004 2c 01020003 fa', 'hex')])
+    })
+
+    test('#cmdIoProxComposeId() throws on invalid cn', async () => {
+      await expect(ultra.cmdIoProxComposeId({ ver: 1, fc: 2, cn: 0x10000 })).rejects.toThrow(RangeError)
+    })
+
+    test('#cmdPacScan()', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc6 0040 0008 e7 4341524430303031 25', 'hex'))
+      const actual = await ultra.cmdPacScan()
+      expect(actual).toEqual({ id: Buffer.from('CARD0001'), cn: 'CARD0001' })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bc6 0000 0000 2f 00', 'hex'),
+      ])
+    })
+
+    test('#cmdPacWriteToT55xx() with cn', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc7 0040 0000 ee 00', 'hex'))
+      await ultra.cmdPacWriteToT55xx({ cn: 'CARD0001' }, newKey, oldKeys)
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bc7 0000 0010 1e 43415244303030312020666651243648 26', 'hex'),
+      ])
+    })
+
+    test.each([
+      ['non 7-bit ASCII Buffer', Buffer.from('80415244303030ff', 'hex')],
+      ['non 7-bit ASCII cn', { cn: 'CARD000é' }],
+      ['cn truncated to ASCII', { cn: 'CARD000Ł' }],
+      ['short non 7-bit ASCII cn', { cn: 'CARD00é' }],
+      ['short cn', { cn: 'CARD' }],
+    ])('#cmdPacWriteToT55xx() throws on %s', async (_name, tag) => {
+      await expect(ultra.cmdPacWriteToT55xx(tag, newKey, oldKeys)).rejects.toThrow(TypeError)
+      await expect(ultra.cmdPacSetEmu(tag)).rejects.toThrow(TypeError)
+      expect(adapter.recv).toEqual([])
+    })
+
+    test('#cmdLfT55xxWriteBlock() with key', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc8 0040 0000 ed 00', 'hex'))
+      await ultra.cmdLfT55xxWriteBlock({ block: 1, data: Buffer.from('deadbeef', 'hex'), key: newKey })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bc8 0000 000b 22 01deadbeef012020666600 ba', 'hex'),
+      ])
+    })
+
+    test('#cmdLfT55xxWriteBlock() page1 without key', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bc8 0040 0000 ed 00', 'hex'))
+      await ultra.cmdLfT55xxWriteBlock({ block: 3, data: Buffer.from('deadbeef', 'hex'), page1: true })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bc8 0000 000b 22 03deadbeef000000000001 c4', 'hex'),
+      ])
+    })
+
+    test('#cmdLfT55xxWriteBlock() throws on block out of page1 range', async () => {
+      await expect(ultra.cmdLfT55xxWriteBlock({ block: 4, data: Buffer.alloc(4), page1: true })).rejects.toThrow(RangeError)
+    })
+
+    test('#cmdIdteckWriteToT55xx() with cn', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bca 0040 0000 eb 00', 'hex'))
+      await ultra.cmdIdteckWriteToT55xx({ cn: 0x123456 }, newKey, oldKeys)
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bca 0000 0010 1b 4944544b9c5634122020666651243648 9d', 'hex'),
+      ])
+    })
+
+    // 0000112233: proxmark3 traces/lf_ATA5577_jablotron.pm3, 000001b669: not BCD but still decoded by proxmark3
+    const jablotronTags: Array<[string, number]> = [
+      ['0000112233', 112233],
+      ['0000495112', 495112],
+      ['000001b669', 21669],
+      ['7fffffffff', 8666666665],
+    ]
+    const jablotronResp = (head: string, id: string): Buffer => {
+      const data = Buffer.from(id, 'hex')
+      const lrc = -data.reduce((sum, b) => sum + b, 0) & 0xFF
+      return Buffer.concat([Buffer.from(head, 'hex'), data, Buffer.from([lrc])])
+    }
+
+    test.each(jablotronTags)('#cmdJablotronScan() and #cmdJablotronGetEmu() decode %s', async (id, cn) => {
+      const expected = { id: Buffer.from(id, 'hex'), cn }
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(jablotronResp('11ef 0bcb 0040 0005 e5', id))
+      expect(await ultra.cmdJablotronScan()).toEqual(expected)
+      adapter.send.push(jablotronResp('11ef 1393 0068 0005 ed', id))
+      expect(await ultra.cmdJablotronGetEmu()).toEqual(expected)
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bcb 0000 0000 2a 00', 'hex'),
+        Buffer.from('11ef 1393 0000 0000 5a 00', 'hex'),
+      ])
+    })
+
+    test.each(jablotronTags)('#cmdJablotronWriteToT55xx() and #cmdJablotronSetEmu() send %s as is', async id => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bcc 0040 0000 e9 00', 'hex'))
+      await ultra.cmdJablotronWriteToT55xx(Buffer.from(id, 'hex'), newKey, oldKeys)
+      adapter.send.push(Buffer.from('11ef 1392 0068 0000 f3 00', 'hex'))
+      await ultra.cmdJablotronSetEmu(Buffer.from(id, 'hex'))
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        jablotronResp('11ef 0bcc 0000 000d 1c', `${id}2020666651243648`),
+        jablotronResp('11ef 1392 0000 0005 56', id),
+      ])
+    })
+
+    test('#cmdJablotronWriteToT55xx() throws on empty oldKeys', async () => {
+      await expect(ultra.cmdJablotronWriteToT55xx(Buffer.from('0000112233', 'hex'), newKey, [])).rejects.toThrow('Invalid oldKeys.length')
+    })
+
+    test.each([
+      ['cn', { cn: 112233 }, TypeError],
+      ['wrong length', Buffer.from('112233', 'hex'), TypeError],
+      ['the first bit set', Buffer.from('8000000000', 'hex'), RangeError],
+    ])('Jablotron throws on %s', async (_name, id, err) => {
+      await expect(ultra.cmdJablotronWriteToT55xx(id as Buffer, newKey, oldKeys)).rejects.toThrow(err)
+      await expect(ultra.cmdJablotronSetEmu(id as Buffer)).rejects.toThrow(err)
+      expect(adapter.recv).toEqual([])
+    })
+
+    // raw built and decoded by the Python CLI pyramid_decode
+    test.each([
+      ['26 bits', '11ef 0bcd 0040 0010 d8 ff010101010101010101014fb091d001 96', { len: 26, fc: 123, cn: 4660 }],
+      ['45 bits', '11ef 0bcd 0040 0010 d8 ff010101010101011a57df576edcf101 17', { len: 42, fc: 683, cn: 3735928559 }],
+      ['unknown format', '11ef 0bcd 0040 0010 d8 ff010101010101010101080104198501 4c', { len: 30, cn: 17185 }],
+    ])('#cmdPyramidScan() decodes %s', async (_name, resp, expected) => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from(resp, 'hex'))
+      const { raw, ...actual } = await ultra.cmdPyramidScan()
+      expect(actual).toEqual(expected)
+      expect(raw).toEqual(Buffer.from(resp.replaceAll(' ', ''), 'hex').subarray(9, 25))
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bcd 0000 0000 28 00', 'hex'),
+      ])
+    })
+
+    test('#cmdEm4x05Scan()', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bd6 0040 000d d2 00112233deadbeef0000000101 60', 'hex'))
+      const actual = await ultra.cmdEm4x05Scan()
+      expect(actual).toMatchObject({ config: 0x00112233, uid: 0xDEADBEEF, uidHi: 1, isEm4x69: true })
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bd6 0000 0004 1b 00000000 00', 'hex'),
+      ])
+    })
+
+    test('#cmdEm4x05Scan() accepts a trailing uid_block', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bd6 0040 000e d1 00112233deadbeef000000010101 5f', 'hex'))
+      expect(await ultra.cmdEm4x05Scan()).toMatchObject({ config: 0x00112233, uid: 0xDEADBEEF, uidHi: 1, isEm4x69: true })
+    })
+
+    test('#cmdLfSniff()', async () => {
+      adapter.send.push(Buffer.from(MODE_RESP, 'hex'))
+      adapter.send.push(Buffer.from('11ef 0bd7 0040 0004 da 80808000 80', 'hex'))
+      const actual = await ultra.cmdLfSniff()
+      expect(actual.toString('hex')).toEqual('80808000')
+      expect(adapter.recv).toEqual([
+        Buffer.from(MODE_REQ, 'hex'),
+        Buffer.from('11ef 0bd7 0000 0002 1c 07d0 29', 'hex'),
+      ])
+    })
+
+    test('#cmdLfSniff() throws on invalid timeoutMs', async () => {
+      await expect(ultra.cmdLfSniff(10001)).rejects.toThrow(RangeError)
+    })
+
+    test('#cmdPacSetEmu()', async () => {
+      adapter.send.push(Buffer.from('11ef 138e 0068 0000 f7 00', 'hex'))
+      await ultra.cmdPacSetEmu({ cn: 'CARD0001' })
+      expect(adapter.recv).toEqual([Buffer.from('11ef 138e 0000 0008 57 4341524430303031 25', 'hex')])
+    })
+
+    test('#cmdPacGetEmu()', async () => {
+      adapter.send.push(Buffer.from('11ef 138f 0068 0008 ee 4341524430303031 25', 'hex'))
+      const actual = await ultra.cmdPacGetEmu()
+      expect(actual.cn).toEqual('CARD0001')
+      expect(adapter.recv).toEqual([Buffer.from('11ef 138f 0000 0000 5e 00', 'hex')])
+    })
+
+    test('#cmdIoProxSetEmu() with Raw Frame fills ioProx Fields', async () => {
+      adapter.send.push(Buffer.from('11ef 1390 0068 0000 f5 00', 'hex'))
+      await ultra.cmdIoProxSetEmu(ioProx.raw)
+      expect(adapter.recv).toEqual([Buffer.from('11ef 1390 0000 0010 4d 000102030078406010281c2700000000 67', 'hex')])
+    })
+
+    test('#cmdIoProxGetEmu()', async () => {
+      adapter.send.push(Buffer.from('11ef 1391 0068 0010 e4 000102030078406010281c2700000000 67', 'hex'))
+      const actual = await ultra.cmdIoProxGetEmu()
+      expect(actual).toMatchObject(ioProx)
+      expect(adapter.recv).toEqual([Buffer.from('11ef 1391 0000 0000 5c 00', 'hex')])
+    })
+
+    test('#cmdIdteckSetEmu() with cn', async () => {
+      adapter.send.push(Buffer.from('11ef 1394 0068 0000 f1 00', 'hex'))
+      await ultra.cmdIdteckSetEmu({ cn: 0x123456 })
+      expect(adapter.recv).toEqual([Buffer.from('11ef 1394 0000 0008 51 4944544b9c563412 9c', 'hex')])
+    })
+
+    test('#cmdIdteckGetEmu()', async () => {
+      adapter.send.push(Buffer.from('11ef 1395 0068 0008 e8 4944544b9c563412 9c', 'hex'))
+      const actual = await ultra.cmdIdteckGetEmu()
+      expect(actual).toEqual({ raw: Buffer.from('4944544b9c563412', 'hex'), cn: 0x123456 })
+      expect(adapter.recv).toEqual([Buffer.from('11ef 1395 0000 0000 58 00', 'hex')])
+    })
+
+    test('#cmdIdteckGetEmu() omits cn on bad checksum', async () => {
+      adapter.send.push(Buffer.from('11ef 1395 0068 0008 e8 4944544b00563412 38', 'hex'))
+      const actual = await ultra.cmdIdteckGetEmu()
+      expect(actual).toEqual({ raw: Buffer.from('4944544b00563412', 'hex') })
+    })
   })
 
   test('#cmdMf1AcquireStaticEncryptedNested()', async () => {

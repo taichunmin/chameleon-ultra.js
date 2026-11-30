@@ -29,7 +29,6 @@ import {
   type Hf14aCascadeLevelMode,
   type Hf14aRatsMode,
   HidProxFormat,
-  HidProxFormatLimit,
   Mf1AtqaSakDefaultMap,
   type Mf1EmuWriteMode,
   Mf1KeyType,
@@ -50,7 +49,7 @@ import {
   isButtonType,
   isDeviceMode,
   isDfuFwId,
-  isFailedUltraResCode,
+  isSuccessUltraResCode,
   isHf14aBccMode,
   isHf14aCascadeLevelMode,
   isHf14aRatsMode,
@@ -68,13 +67,20 @@ import {
 import {
   type DfuImage,
   type Hf14aTagInfo,
+  type Em4x05Tag,
   type HidProxTag,
+  type IdteckTag,
+  type IoProxTag,
+  type JablotronTag,
   type Mf1AcquireStaticEncryptedNestedRes,
   type Mf1DumpFromPm3JsonResp,
   type Mf1DumpToPm3JsonResp,
   type Mf1KnownBlockKey,
   type OptionalHidProxTag,
+  type PacTag,
   type PartialRecord,
+  type PyramidTag,
+  type T55xxWriteBlockArgs,
   type UltraPlugin,
   type UltraSerialPort,
 } from './types'
@@ -2610,20 +2616,12 @@ export class ChameleonUltra {
    */
   async cmdEm410xWriteToT55xx (id: Buffer, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
     bufIsLenOrFail(id, 5, 'id')
-    bufIsLenOrFail(newKey, 4, 'newKey')
-    // 5 bytes id + 4 bytes newKey = 9
-    if (oldKeys.length < 1 || oldKeys.length > calcUltraMaxItemSize(4, 9)) throw new TypeError(`Invalid oldKeys.length = ${oldKeys.length}`)
-    for (let i = 0; i < oldKeys.length; i++) bufIsLenOrFail(oldKeys[i], 4, `oldKeys[${i}]`)
-    await this.assureDeviceMode(DeviceMode.READER)
-    const cmd = Cmd.EM410X_WRITE_TO_T55XX // cmd = 3001
-    const data = Buffer.concat([id, newKey, ...oldKeys])
-    const readResp = await this.#createReadRespFn({ cmd })
-    await this.#sendCmd({ cmd, data })
-    await readResp()
+    await this.#lfWriteToT55xx(Cmd.EM410X_WRITE_TO_T55XX, id, newKey, oldKeys) // cmd = 3001
   }
 
   /**
    * Scan HID Prox tag and read tag information.
+   * @param format - Only try this format, omit to auto detect.
    * @returns
    * - `format`: The format of HID Prox tag.
    * - `fc`: The facility code of HID Prox tag.
@@ -2641,12 +2639,12 @@ export class ChameleonUltra {
    * })(vm.ultra)
    * ```
    */
-  async cmdHidProxScan (): Promise<HidProxTag> {
+  async cmdHidProxScan (format?: HidProxFormat): Promise<HidProxTag> {
     await this.assureDeviceMode(DeviceMode.READER)
     const cmd = Cmd.HIDPROX_SCAN // cmd = 3002
     const readResp = await this.#createReadRespFn({ cmd })
-    await this.#sendCmd({ cmd })
-    return Decoder.HidProxScanRes.fromCmd3002((await readResp()).data)
+    await this.#sendCmd({ cmd, data: Buffer.pack('!B', format ?? 0) })
+    return Decoder.LfHidProx.fromCmd3002((await readResp()).data)
   }
 
   /**
@@ -2667,17 +2665,7 @@ export class ChameleonUltra {
    * ```
    */
   async cmdHidProxWriteToT55xx (tag: OptionalHidProxTag, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
-    const bufTag = hidProxTagToBuf(tag)
-    bufIsLenOrFail(newKey, 4, 'newKey')
-    // 1 byte format + 4 bytes facility + 5 bytes id + 1 byte issueLevel + 2 bytes oem + 4 bytes newKey = 17
-    if (oldKeys.length < 1 || oldKeys.length > calcUltraMaxItemSize(4, 17)) throw new TypeError(`Invalid oldKeys.length = ${oldKeys.length}`)
-    for (let i = 0; i < oldKeys.length; i++) bufIsLenOrFail(oldKeys[i], 4, `oldKeys[${i}]`)
-    await this.assureDeviceMode(DeviceMode.READER)
-    const cmd = Cmd.HIDPROX_WRITE_TO_T55XX // cmd = 3003
-    const data = Buffer.concat([bufTag, newKey, ...oldKeys])
-    const readResp = await this.#createReadRespFn({ cmd })
-    await this.#sendCmd({ cmd, data })
-    await readResp()
+    await this.#lfWriteToT55xx(Cmd.HIDPROX_WRITE_TO_T55XX, Decoder.LfHidProx.toBuf(tag), newKey, oldKeys) // cmd = 3003
   }
 
   /**
@@ -2723,16 +2711,7 @@ export class ChameleonUltra {
    */
   async cmdVikingWriteToT55xx (id: Buffer, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
     bufIsLenOrFail(id, 4, 'id')
-    bufIsLenOrFail(newKey, 4, 'newKey')
-    // 4 bytes id + 4 bytes newKey = 8
-    if (oldKeys.length < 1 || oldKeys.length > calcUltraMaxItemSize(4, 8)) throw new TypeError(`Invalid oldKeys.length = ${oldKeys.length}`)
-    for (let i = 0; i < oldKeys.length; i++) bufIsLenOrFail(oldKeys[i], 4, `oldKeys[${i}]`)
-    await this.assureDeviceMode(DeviceMode.READER)
-    const cmd = Cmd.VIKING_WRITE_TO_T55XX // cmd = 3005
-    const data = Buffer.concat([id, newKey, ...oldKeys])
-    const readResp = await this.#createReadRespFn({ cmd })
-    await this.#sendCmd({ cmd, data })
-    await readResp()
+    await this.#lfWriteToT55xx(Cmd.VIKING_WRITE_TO_T55XX, id, newKey, oldKeys) // cmd = 3005
   }
 
   /**
@@ -2756,16 +2735,7 @@ export class ChameleonUltra {
    */
   async cmdEm410xElectraWriteToT55xx (id: Buffer, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
     bufIsLenOrFail(id, 13, 'id')
-    bufIsLenOrFail(newKey, 4, 'newKey')
-    // 13 bytes id + 4 bytes newKey = 17
-    if (oldKeys.length < 1 || oldKeys.length > calcUltraMaxItemSize(4, 17)) throw new TypeError(`Invalid oldKeys.length = ${oldKeys.length}`)
-    for (let i = 0; i < oldKeys.length; i++) bufIsLenOrFail(oldKeys[i], 4, `oldKeys[${i}]`)
-    await this.assureDeviceMode(DeviceMode.READER)
-    const cmd = Cmd.EM410X_ELECTRA_WRITE_TO_T55XX // cmd = 3006
-    const data = Buffer.concat([id, newKey, ...oldKeys])
-    const readResp = await this.#createReadRespFn({ cmd })
-    await this.#sendCmd({ cmd, data })
-    await readResp()
+    await this.#lfWriteToT55xx(Cmd.EM410X_ELECTRA_WRITE_TO_T55XX, id, newKey, oldKeys) // cmd = 3006
   }
 
   /**
@@ -2787,6 +2757,330 @@ export class ChameleonUltra {
     const readResp = await this.#createReadRespFn({ cmd })
     await this.#sendCmd({ cmd })
     return (await readResp()).data
+  }
+
+  /**
+   * Scan ioProx tag and read tag information.
+   * @returns
+   * - `ver`: The version of ioProx tag.
+   * - `fc`: The facility code of ioProx tag.
+   * - `cn`: The card number of ioProx tag.
+   * - `raw`: The 8 bytes Raw Frame of ioProx tag.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const tag = await ultra.cmdIoProxScan()
+   *   console.log({ ...tag, raw: tag.raw.toString('hex') })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIoProxScan (): Promise<IoProxTag> {
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.IOPROX_SCAN // cmd = 3010
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: Buffer.pack('!B', 0) }) // firmware ignores the format hint
+    return Decoder.LfIoProx.fromCmd3010((await readResp()).data)
+  }
+
+  /**
+   * Write ioProx tag to t55xx tag.
+   * @param tag - The 8 bytes Raw Frame (sent as is), or the ioProx Fields `{ ver, fc, cn }` to encode into one (`raw` is ignored). To clone bit-for-bit, pass the `raw` of the scanned tag.
+   * @param newKey - The new key of t55xx tag.
+   * @param oldKeys - The keys to be checked.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   // https://github.com/RfidResearchGroup/proxmark3/blob/master/client/dictionaries/t55xx_default_pwds.dic
+   *   const newKey = Buffer.from('20206666', 'hex')
+   *   const oldKeys = Buffer.from('5124364819920427', 'hex').chunk(4)
+   *   await ultra.cmdIoProxWriteToT55xx({ ver: 1, fc: 2, cn: 3 }, newKey, oldKeys)
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIoProxWriteToT55xx (tag: Buffer | Omit<IoProxTag, 'raw'>, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
+    await this.#lfWriteToT55xx(Cmd.IOPROX_WRITE_TO_T55XX, Decoder.LfIoProx.toBuf(tag), newKey, oldKeys) // cmd = 3011
+  }
+
+  /**
+   * Decode the 8 bytes Raw Frame of ioProx tag.
+   * @param raw - The 8 bytes Raw Frame of ioProx tag.
+   * @returns The decoded ioProx tag.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   const tag = await ultra.cmdIoProxDecodeRaw(Buffer.from('007840603059cf3f', 'hex'))
+   *   console.log({ ...tag, raw: tag.raw.toString('hex') })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIoProxDecodeRaw (raw: Buffer): Promise<IoProxTag> {
+    bufIsLenOrFail(raw, 8, 'raw')
+    const cmd = Cmd.IOPROX_DECODE_RAW // cmd = 3012
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: raw })
+    return Decoder.LfIoProx.fromCmd3010((await readResp()).data)
+  }
+
+  /**
+   * Compose the ioProx tag from version, facility code and card number.
+   * @param tag - The ioProx tag without `raw`.
+   * @returns The ioProx tag with generated `raw`.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const tag = await ultra.cmdIoProxComposeId({ ver: 1, fc: 2, cn: 3 })
+   *   console.log({ ...tag, raw: tag.raw.toString('hex') })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIoProxComposeId (tag: Omit<IoProxTag, 'raw'>): Promise<IoProxTag> {
+    const data = Decoder.LfIoProx.toBuf(tag).subarray(0, 4) // ver, fc, cn
+    const cmd = Cmd.IOPROX_COMPOSE_ID // cmd = 3013
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data })
+    return Decoder.LfIoProx.fromCmd3010((await readResp()).data)
+  }
+
+  /**
+   * Scan PAC/Stanley tag.
+   * @returns
+   * - `id`: The 8 bytes Tag ID of PAC/Stanley tag.
+   * - `cn`: The 8 ASCII characters card number.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const tag = await ultra.cmdPacScan()
+   *   console.log(tag.cn) // 'CARD0001'
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdPacScan (): Promise<PacTag> {
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.PAC_SCAN // cmd = 3014
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfPac.fromId((await readResp()).data)
+  }
+
+  /**
+   * Write PAC/Stanley tag to t55xx tag.
+   * @param tag - The 8 bytes Tag ID, or `{ cn }` with 8 ASCII characters card number.
+   * @param newKey - The new key of t55xx tag.
+   * @param oldKeys - The keys to be checked.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   // https://github.com/RfidResearchGroup/proxmark3/blob/master/client/dictionaries/t55xx_default_pwds.dic
+   *   const newKey = Buffer.from('20206666', 'hex')
+   *   const oldKeys = Buffer.from('5124364819920427', 'hex').chunk(4)
+   *   await ultra.cmdPacWriteToT55xx({ cn: 'CARD0001' }, newKey, oldKeys)
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdPacWriteToT55xx (tag: Buffer | Omit<PacTag, 'id'>, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
+    await this.#lfWriteToT55xx(Cmd.PAC_WRITE_TO_T55XX, Decoder.LfPac.toId(tag), newKey, oldKeys) // cmd = 3015
+  }
+
+  /**
+   * Write a block of t55xx tag.
+   * @param args - The block to be written.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.cmdLfT55xxWriteBlock({
+   *     block: 1,
+   *     data: Buffer.from('deadbeef', 'hex'),
+   *     key: Buffer.from('20206666', 'hex'),
+   *   })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdLfT55xxWriteBlock (args: T55xxWriteBlockArgs): Promise<void> {
+    const { block, data, key, page1 = false } = args
+    const maxBlock = page1 ? 3 : 7
+    if (!_.isSafeInteger(block) || block < 0 || block > maxBlock) throw new RangeError(`block must between 0 and ${maxBlock}`)
+    bufIsLenOrFail(data, 4, 'data')
+    if (!_.isNil(key)) bufIsLenOrFail(key, 4, 'key')
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.LF_T55XX_WRITE // cmd = 3016
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({
+      cmd,
+      data: Buffer.pack('!B4s?4s?', block, data, !_.isNil(key), key ?? Buffer.alloc(4), page1),
+    })
+    await readResp()
+  }
+
+  /**
+   * Write IDTECK tag to t55xx tag.
+   * @param tag - The 8 bytes Raw Frame (sent as is), or `{ cn }` with 24 bits card number.
+   * @param newKey - The new key of t55xx tag.
+   * @param oldKeys - The keys to be checked.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   // https://github.com/RfidResearchGroup/proxmark3/blob/master/client/dictionaries/t55xx_default_pwds.dic
+   *   const newKey = Buffer.from('20206666', 'hex')
+   *   const oldKeys = Buffer.from('5124364819920427', 'hex').chunk(4)
+   *   await ultra.cmdIdteckWriteToT55xx({ cn: 12345 }, newKey, oldKeys)
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIdteckWriteToT55xx (tag: Buffer | Required<Omit<IdteckTag, 'raw'>>, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
+    await this.#lfWriteToT55xx(Cmd.IDTECK_WRITE_TO_T55XX, Decoder.LfIdteck.toRaw(tag), newKey, oldKeys) // cmd = 3018
+  }
+
+  /**
+   * Scan Jablotron tag.
+   * @returns
+   * - `id`: The 5 bytes Tag ID of Jablotron tag, without preamble and checksum.
+   * - `cn`: The card number decoded from `id`, can not be encoded back to `id`.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const tag = await ultra.cmdJablotronScan()
+   *   console.log({ id: tag.id.toString('hex'), cn: tag.cn }) // { id: '0000112233', cn: 112233 }
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdJablotronScan (): Promise<JablotronTag> {
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.JABLOTRON_SCAN // cmd = 3019
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfJablotron.fromId((await readResp()).data)
+  }
+
+  /**
+   * Write Jablotron tag to t55xx tag.
+   * @param id - The 5 bytes Tag ID (first byte `0x00` ~ `0x7F`), without preamble and checksum.
+   * @param newKey - The new key of t55xx tag.
+   * @param oldKeys - The keys to be checked.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   // https://github.com/RfidResearchGroup/proxmark3/blob/master/client/dictionaries/t55xx_default_pwds.dic
+   *   const newKey = Buffer.from('20206666', 'hex')
+   *   const oldKeys = Buffer.from('5124364819920427', 'hex').chunk(4)
+   *   await ultra.cmdJablotronWriteToT55xx(Buffer.from('0000112233', 'hex'), newKey, oldKeys)
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdJablotronWriteToT55xx (id: Buffer, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
+    Decoder.LfJablotron.idOrFail(id)
+    await this.#lfWriteToT55xx(Cmd.JABLOTRON_WRITE_TO_T55XX, id, newKey, oldKeys) // cmd = 3020
+  }
+
+  /**
+   * Scan Farpointe/Pyramid tag.
+   * @returns
+   * - `raw`: The 16 bytes (128 bits) Raw Frame of Pyramid tag.
+   * - `len`: The format length in bits.
+   * - `fc`: The facility code, `undefined` if the format length is not recognized.
+   * - `cn`: The card number.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const tag = await ultra.cmdPyramidScan()
+   *   console.log({ ...tag, raw: tag.raw.toString('hex') })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdPyramidScan (): Promise<PyramidTag> {
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.PYRAMID_SCAN // cmd = 3021
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfPyramid.fromRaw((await readResp()).data)
+  }
+
+  /**
+   * Scan EM4x05 or EM4x69 tag.
+   * @param pwd - The 4 bytes password for login, default is `00000000`. The current firmware ignores it.
+   * @returns
+   * - `config`: The configuration word in block 0.
+   * - `uid`: The UID of EM4x05 tag.
+   * - `uidHi`: The high 32 bits of EM4x69 UID, `0` for EM4x05.
+   * - `isEm4x69`: Whether the tag is EM4x69 with 64 bits UID.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const tag = await ultra.cmdEm4x05Scan()
+   *   console.log(tag)
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdEm4x05Scan (pwd: Buffer = Buffer.alloc(4)): Promise<Em4x05Tag> {
+    bufIsLenOrFail(pwd, 4, 'pwd')
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.EM4X05_SCAN // cmd = 3030
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: pwd })
+    return Decoder.LfEm4x05.fromCmd3030((await readResp()).data)
+  }
+
+  /**
+   * Capture the raw ADC samples of LF field at 125 kHz (8 µs per sample). Each byte is an 8-bit ADC value.
+   * @param timeoutMs - The capture duration in ms, between `1` and `10000`, default is `2000`.
+   * @returns The raw ADC samples, up to 4000 bytes.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const samples = await ultra.cmdLfSniff(2000)
+   *   console.log(samples.toString('hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdLfSniff (timeoutMs: number = 2000): Promise<Buffer> {
+    if (!_.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000) throw new RangeError('timeoutMs must between 1 and 10000')
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.LF_SNIFF // cmd = 3031
+    const readResp = await this.#createReadRespFn({ cmd, timeout: READ_DEFAULT_TIMEOUT + timeoutMs })
+    await this.#sendCmd({ cmd, data: Buffer.pack('!H', timeoutMs) })
+    return (await readResp()).data
+  }
+
+  async #lfWriteToT55xx (cmd: Cmd, id: Buffer, newKey: Buffer, oldKeys: Buffer[]): Promise<void> {
+    bufIsLenOrFail(newKey, 4, 'newKey')
+    const bytesUsed = id.length + 4 // id + newKey
+    if (oldKeys.length < 1 || oldKeys.length > calcUltraMaxItemSize(4, bytesUsed)) throw new TypeError(`Invalid oldKeys.length = ${oldKeys.length}`)
+    for (let i = 0; i < oldKeys.length; i++) bufIsLenOrFail(oldKeys[i], 4, `oldKeys[${i}]`)
+    await this.assureDeviceMode(DeviceMode.READER)
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: Buffer.concat([id, newKey, ...oldKeys]) })
+    await readResp()
   }
 
   /**
@@ -4234,7 +4528,7 @@ export class ChameleonUltra {
    * ```
    */
   async cmdHidProxSetEmu (tag: OptionalHidProxTag): Promise<void> {
-    const bufTag = hidProxTagToBuf(tag)
+    const bufTag = Decoder.LfHidProx.toBuf(tag)
     const cmd = Cmd.HIDPROX_SET_EMU_ID // cmd = 5002
     const readResp = await this.#createReadRespFn({ cmd })
     await this.#sendCmd({ cmd, data: bufTag })
@@ -4272,7 +4566,7 @@ export class ChameleonUltra {
     const cmd = Cmd.HIDPROX_GET_EMU_ID // cmd = 5003
     const readResp = await this.#createReadRespFn({ cmd })
     await this.#sendCmd({ cmd })
-    return Decoder.HidProxScanRes.fromCmd3002((await readResp()).data)
+    return Decoder.LfHidProx.fromCmd3002((await readResp()).data)
   }
 
   /**
@@ -4317,6 +4611,192 @@ export class ChameleonUltra {
     const readResp = await this.#createReadRespFn({ cmd })
     await this.#sendCmd({ cmd })
     return (await readResp()).data
+  }
+
+  /**
+   * Set the PAC/Stanley emulated tag of actived slot.
+   * @param tag - The 8 bytes Tag ID, or `{ cn }` with 8 ASCII characters card number.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.PAC)
+   *   await ultra.cmdPacSetEmu({ cn: 'CARD0001' })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdPacSetEmu (tag: Buffer | Omit<PacTag, 'id'>): Promise<void> {
+    const data = Decoder.LfPac.toId(tag)
+    const cmd = Cmd.PAC_SET_EMU_ID // cmd = 5006
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data })
+    await readResp()
+  }
+
+  /**
+   * Get the PAC/Stanley emulated tag of actived slot.
+   * @returns
+   * - `id`: The 8 bytes Tag ID of PAC/Stanley tag.
+   * - `cn`: The 8 ASCII characters card number.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.PAC)
+   *   const tag = await ultra.cmdPacGetEmu()
+   *   console.log(tag.cn) // 'CARD0001'
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdPacGetEmu (): Promise<PacTag> {
+    const cmd = Cmd.PAC_GET_EMU_ID // cmd = 5007
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfPac.fromId((await readResp()).data)
+  }
+
+  /**
+   * Set the ioProx emulated tag of actived slot.
+   * @param tag - The 8 bytes Raw Frame (sent as is), or the ioProx Fields `{ ver, fc, cn }` to encode into one (`raw` is ignored). To clone bit-for-bit, pass the `raw` of the scanned tag.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.ioProx)
+   *   await ultra.cmdIoProxSetEmu({ ver: 1, fc: 2, cn: 3 })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIoProxSetEmu (tag: Buffer | Omit<IoProxTag, 'raw'>): Promise<void> {
+    const data = Decoder.LfIoProx.toBuf(tag)
+    const cmd = Cmd.IOPROX_SET_EMU_ID // cmd = 5008
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data })
+    await readResp()
+  }
+
+  /**
+   * Get the ioProx emulated tag of actived slot.
+   * @returns
+   * - `ver`: The version of ioProx tag.
+   * - `fc`: The facility code of ioProx tag.
+   * - `cn`: The card number of ioProx tag.
+   * - `raw`: The 8 bytes Raw Frame of ioProx tag.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.ioProx)
+   *   const tag = await ultra.cmdIoProxGetEmu()
+   *   console.log({ ...tag, raw: tag.raw.toString('hex') })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIoProxGetEmu (): Promise<IoProxTag> {
+    const cmd = Cmd.IOPROX_GET_EMU_ID // cmd = 5009
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfIoProx.fromCmd3010((await readResp()).data)
+  }
+
+  /**
+   * Set the Jablotron emulated tag of actived slot.
+   * @param id - The 5 bytes Tag ID (first byte `0x00` ~ `0x7F`), without preamble and checksum.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer, Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.Jablotron)
+   *   await ultra.cmdJablotronSetEmu(Buffer.from('0000112233', 'hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdJablotronSetEmu (id: Buffer): Promise<void> {
+    Decoder.LfJablotron.idOrFail(id)
+    const cmd = Cmd.JABLOTRON_SET_EMU_ID // cmd = 5010
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: id })
+    await readResp()
+  }
+
+  /**
+   * Get the Jablotron emulated tag of actived slot.
+   * @returns
+   * - `id`: The 5 bytes Tag ID of Jablotron tag, without preamble and checksum.
+   * - `cn`: The card number decoded from `id`, can not be encoded back to `id`.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.Jablotron)
+   *   const tag = await ultra.cmdJablotronGetEmu()
+   *   console.log({ id: tag.id.toString('hex'), cn: tag.cn }) // { id: '0000112233', cn: 112233 }
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdJablotronGetEmu (): Promise<JablotronTag> {
+    const cmd = Cmd.JABLOTRON_GET_EMU_ID // cmd = 5011
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfJablotron.fromId((await readResp()).data)
+  }
+
+  /**
+   * Set the IDTECK emulated tag of actived slot.
+   * @param tag - The 8 bytes Raw Frame (sent as is), or `{ cn }` with 24 bits card number.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.IDTECK)
+   *   await ultra.cmdIdteckSetEmu({ cn: 12345 })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIdteckSetEmu (tag: Buffer | Required<Omit<IdteckTag, 'raw'>>): Promise<void> {
+    const data = Decoder.LfIdteck.toRaw(tag)
+    const cmd = Cmd.IDTECK_SET_EMU_ID // cmd = 5012
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data })
+    await readResp()
+  }
+
+  /**
+   * Get the IDTECK emulated tag of actived slot.
+   * @returns
+   * - `raw`: The 8 bytes Raw Frame of IDTECK tag.
+   * - `cn`: The 24 bits card number, `undefined` if preamble or checksum is invalid.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Slot, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   await ultra.slotChangeTagTypeAndActive(Slot.SLOT_1, null, TagType.IDTECK)
+   *   const tag = await ultra.cmdIdteckGetEmu()
+   *   console.log({ raw: tag.raw.toString('hex'), cn: tag.cn })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdIdteckGetEmu (): Promise<IdteckTag> {
+    const cmd = Cmd.IDTECK_GET_EMU_ID // cmd = 5013
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    return Decoder.LfIdteck.fromRaw((await readResp()).data)
   }
 
   /**
@@ -5509,7 +5989,7 @@ class UltraFrame {
   get status (): UltraResCode { return this.buf.readUInt16BE(4) }
   get errMsg (): string | undefined {
     const status = this.status
-    if (!isFailedUltraResCode(status)) return
+    if (isSuccessUltraResCode(status)) return
     return UltraErrMsg.get(status) ?? `Unknown status code: ${status}`
   }
 }
@@ -5561,21 +6041,4 @@ function mfuCheckRespNakCrc16a (resp: Buffer): Buffer {
 export function calcUltraMaxItemSize (bytesPerItem = 1, bytesUsed: number = 0): number {
   const remain = Math.trunc((UltraFrame.MAX_DATA_LEN - bytesUsed) / bytesPerItem)
   return Math.max(0, remain)
-}
-
-export function isValidHidProxOrFail (tag: OptionalHidProxTag): HidProxTag {
-  const tag1 = { format: HidProxFormat.H10301, fc: 0, il: 0, oem: 0, ...tag }
-
-  const fmtlimit = HidProxFormatLimit.get(tag1.format)
-  if (_.isNil(fmtlimit)) return tag1
-  if (tag1.fc < 0 || tag1.fc > fmtlimit[0]) throw new RangeError(`Facility must between 0 and ${fmtlimit[0]}`)
-  if (tag1.cn < 0 || tag1.cn > fmtlimit[1]) throw new RangeError(`Card Number must between 0 and ${fmtlimit[1]}`)
-  if (tag1.il < 0 || tag1.il > fmtlimit[2]) throw new RangeError(`Issue Level must between 0 and ${fmtlimit[2]}`)
-  if (tag1.oem < 0 || tag1.oem > fmtlimit[3]) throw new RangeError(`OEM must between 0 and ${fmtlimit[3]}`)
-  return tag1
-}
-
-export function hidProxTagToBuf (tag: OptionalHidProxTag): Buffer {
-  const { format, fc, cn, il, oem } = isValidHidProxOrFail(tag)
-  return Buffer.pack('!BIBIBH', format, fc, Math.trunc(cn / 0x100000000), cn & 0xFFFFFFFF, il, oem)
 }

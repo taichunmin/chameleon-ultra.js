@@ -11,9 +11,9 @@ Standalone, no-bundler browser demo pages that exercise the SDK end-to-end again
 
 ```bash
 yarn build:pug   # tsx ./pug/build.ts — renders all pug/src/**/*.pug into dist/
-yarn dev:pug     # nodemon --watch pug --ext pug --exec "yarn build:pug && yarn build:sitemap"
+yarn dev:pug     # nodemon --on-change-only --watch pug --ext pug --exec "yarn build:pug"
 yarn dev:https   # serves dist/ over HTTPS with livereload (requires yarn mkcert once)
-yarn dev         # dev:docs + dev:https + dev:pug + dev:js together
+yarn dev         # yarn build, then dev:docs + dev:https + dev:pug + dev:sitemap + dev:js together
 ```
 
 Linted by the root `yarn lint`/`yarn lint:ci` (`pug/.eslintrc.cjs`, picked up via `eslint --ext .pug`, also lints inline `script.` blocks via `eslint-plugin-pug`). **After editing a page, run `yarn build:pug` then `yarn lint:ci`** — lint catches real bugs here (undefined identifiers, a `let` that should be `const`), not just style; neither catches a broken Vue expression, so also check the rendered `dist/*.html` by hand.
@@ -56,7 +56,7 @@ File import: hidden `input.d-none(type="file", ref="dumpImportInput", @change="d
 Icons are [Iconify](https://iconify.design/docs/usage/css/no-code/) SVGs via `.svgmask` (`background-color: currentColor` + CSS mask) — `span.svgmask(style="--svgmask-url: url(https://api.iconify.design/<set>/<name>.svg)")`. Always `mdi` (Material Design Icons), one exception (`icon-park-outline/tips` in `test.pug`). Use the `/<set>/<name>.svg` path form; the `<set>:<name>.svg` form now returns 404.
 
 - Sizing: `.fs-1dot5em` inside a `<button>`, `.fs-1dot2em` beside a header/title (`card-header`, `modal-title`, `alert-heading`). Missing either is likely a bug — check for Pug's `.col: button.foo(...)` colon syntax, which a naive `grep '^\s*button'` misses.
-- Same action → same icon everywhere: Load device/slot config → `mdi:logout`; Save/Emulate (push config to device) → `mdi:login`; Read/Scan a physical tag → `mdi:tag-arrow-down-outline`; Write a physical tag → `mdi:tag-arrow-up-outline`; Import a file → `mdi:file-import-outline`; Export a file → `mdi:file-export-outline`; Reset/clear to defaults → `mdi:restore`; clear one field → `mdi:close`; recover a key (mfkey32) → `mdi:lock-open-variant-outline`.
+- Same action → same icon everywhere: Load device/slot config → `mdi:logout`; Save/Emulate (push config to device) → `mdi:login`; Read/Scan a physical tag → `mdi:tag-arrow-down-outline`; Write a physical tag → `mdi:tag-arrow-up-outline`; Import a file → `mdi:file-import-outline`; Export a file → `mdi:file-export-outline`; Reset/clear to defaults → `mdi:restore`; fill in the default keys → `mdi:fire`; clear one field → `mdi:close`; recover a key (mfkey32) → `mdi:lock-open-variant-outline`.
 - `.ls-n1px` on a button whose label is multi-word or a single word ≥8 chars; short words (Load, Read, Write, Scan, Import, Export, Check, Verify, CSV) skip it. In the stacked icon-over-text layout (`.d-flex.flex-column`), the tighter `.ls-n2px` on the label already covers this — don't double up.
 
 ## Other conventions

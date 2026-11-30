@@ -151,7 +151,23 @@ In Taiwan, some systems use the value block of MIFARE Classic cards to store bal
 
 - - -
 
-## [lf-em410x.html](https://taichunmin.idv.tw/chameleon-ultra.js/lf-em410x.html)
+## [lf-tags.html](https://taichunmin.idv.tw/chameleon-ultra.js/lf-tags.html)
+
+A tool to scan LF tags, write them to T55xx tags and emulate them on ChameleonUltra.
+
+<h3>Features</h3>
+
+- Supports EM410x, EM410x Electra, HID Prox, ioProx, Viking, PAC/Stanley, Jablotron, IDTECK, Farpointe/Pyramid and EM4x05/EM4x69
+- Auto detect the protocol of a scanned tag
+- Write to T55xx tag
+- Load/Emulate a slot, following the LF tag type of the slot
+- Write a single T55xx block (advanced)
+
+- - -
+
+## [lf-em410x.html](https://taichunmin.idv.tw/chameleon-ultra.js/lf-em410x.html) (deprecated)
+
+Deprecated, please use [lf-tags.html](https://taichunmin.idv.tw/chameleon-ultra.js/lf-tags.html) instead.
 
 A tool to emulate EM410x tag, scan from EM410x tag and write to T55xx tag.
 
