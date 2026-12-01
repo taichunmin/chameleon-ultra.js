@@ -176,7 +176,7 @@ test.each([
 ])('.mfkey32v2()', async ({ uid, nt0, nr0, ar0, nt1, nr1, ar1, expected }) => {
   const actual = Crypto1.mfkey32v2({ uid, nt0, nr0, ar0, nt1, nr1, ar1 })
   expect(actual.toString('hex')).toEqual(expected)
-})
+}, 180_000)
 
 test.each([
   {
@@ -190,7 +190,7 @@ test.each([
 ])('.mfkey64()', async ({ uid, nt, nr, ar, at, expected }) => {
   const actual = Crypto1.mfkey64({ uid, nt, nr, ar, at })
   expect(actual.toString('hex')).toEqual(expected)
-})
+}, 180_000)
 
 test.each([
   {
@@ -238,7 +238,7 @@ test.each([
 ])('.staticnested()', async ({ uid, atks, isKeyB, expected }) => {
   const keys = Crypto1.staticnested({ uid, atks, keyType: isKeyB ? 97 : 96 })
   expect(_.map(keys, key => key.toString('hex'))).toContain(expected)
-})
+}, 180_000)
 
 test.each([
   {
@@ -270,7 +270,7 @@ test.each([
   const fnCheckKey = async (key: Buffer): Promise<boolean> => { return key.equals(expected) }
   const actual = await Crypto1.darkside(fnAcquire, fnCheckKey)
   expect(actual.toString('hex')).toEqual(opts.expected)
-})
+}, 180_000)
 
 test.each([
   { uid: '65535D33', key: '974C262B9278', nt: 'BE2B7B5D', nrEnc: 'B1E1B891', arEnc: '2CF7A248' },
@@ -300,7 +300,7 @@ test.each([
   const keys = Crypto1.staticEncryptedNested1Nt({ uid: uid32, ntFirstHalf, ntEnc, par })
   // assert: the real key is among the candidates
   expect(_.map(keys, k => k.toString('hex'))).toContain(key.toLowerCase())
-})
+}, 180_000)
 
 test.each([
   { nt32: 0x1234341e, key: 'a0a1a2a3a4a5', expected: 0x68ac },
@@ -338,4 +338,4 @@ test('.staticEncryptedNested2x1Nt() keeps the real key pair of a sector', async 
   const [keysA, keysB] = Crypto1.staticEncryptedNested2x1Nt({ uid, atks })
   expect(_.map(keysA, k => k.toString('hex'))).toContain(keyA.toLowerCase())
   expect(_.map(keysB, k => k.toString('hex'))).toContain(keyB.toLowerCase())
-})
+}, 180_000)

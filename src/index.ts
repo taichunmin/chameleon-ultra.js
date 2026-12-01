@@ -3,6 +3,7 @@ export const version = process.env.VERSION ?? 'unknown'
 
 export { Buffer } from '@taichunmin/buffer'
 export { ChameleonUltra } from './ChameleonUltra'
+export { LfHidProx, LfIoProx, LfJablotron } from './decoder'
 export {
   AnimationMode,
   BatteryCondition,
@@ -32,4 +33,5 @@ export {
   Slot,
   TagType,
   TagTypeLfIdLen,
+  UltraResCode,
 } from './enums'

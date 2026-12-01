@@ -110,6 +110,19 @@ export enum Cmd {
   VIKING_SCAN = 3004,
   VIKING_WRITE_TO_T55XX = 3005,
   ADC_GENERIC_READ = 3009,
+  IOPROX_SCAN = 3010,
+  IOPROX_WRITE_TO_T55XX = 3011,
+  IOPROX_DECODE_RAW = 3012,
+  IOPROX_COMPOSE_ID = 3013,
+  PAC_SCAN = 3014,
+  PAC_WRITE_TO_T55XX = 3015,
+  LF_T55XX_WRITE = 3016,
+  IDTECK_WRITE_TO_T55XX = 3018,
+  JABLOTRON_SCAN = 3019,
+  JABLOTRON_WRITE_TO_T55XX = 3020,
+  PYRAMID_SCAN = 3021,
+  EM4X05_SCAN = 3030,
+  LF_SNIFF = 3031,
 
   MF1_WRITE_EMU_BLOCK_DATA = 4000,
   HF14A_SET_ANTI_COLL_DATA = 4001,
@@ -158,6 +171,14 @@ export enum Cmd {
   HIDPROX_GET_EMU_ID = 5003,
   VIKING_SET_EMU_ID = 5004,
   VIKING_GET_EMU_ID = 5005,
+  PAC_SET_EMU_ID = 5006,
+  PAC_GET_EMU_ID = 5007,
+  IOPROX_SET_EMU_ID = 5008,
+  IOPROX_GET_EMU_ID = 5009,
+  JABLOTRON_SET_EMU_ID = 5010,
+  JABLOTRON_GET_EMU_ID = 5011,
+  IDTECK_SET_EMU_ID = 5012,
+  IDTECK_GET_EMU_ID = 5013,
 }
 
 export enum DarksideStatus {
@@ -498,10 +519,15 @@ export enum TagType {
   EM410X_32 = 102,
   EM410X_64 = 103,
   EM410X_ELECTRA = 104,
+  PAC = 150,
   Viking = 170,
+  Jablotron = 180,
   // 2xx: FSK Tag-Talk-First
   HIDProx = 200,
+  ioProx = 201,
+  Pyramid = 202,
   // 3xx: PSK Tag-Talk-First
+  IDTECK = 310,
   // 4xx: Reader-Talk-First
   LF_END = 999,
   // 10xx: MIFARE Classic series
@@ -567,12 +593,10 @@ export enum UltraResCode {
 
   /** LF tag operation is successful */
   LF_TAG_OK = 0x40,
-  /** EM410X tag not found error */
-  EM410X_TAG_NOT_FOUND = 0x41,
   /** Unable to search for a valid LF tag */
-  LF_TAG_NO_FOUND = 0x42,
-  /** Unable to search for a valid HIDProx tag */
-  HIDPROX_TAG_NO_FOUND = 0x43,
+  LF_TAG_NO_FOUND = 0x41,
+  /** LF tag requires login before read */
+  LF_TAG_LOGIN_REQUIRED = 0x42,
 
   /** Invalid param error */
   PAR_ERR = 0x60,
@@ -590,6 +614,12 @@ export enum UltraResCode {
   FLASH_READ_FAIL = 0x71,
   /** Invalid slot type */
   INVALID_SLOT_TYPE = 0x72,
+  /** Memory allocation or access error */
+  MEM_ERR = 0x73,
+  /** Unable to create the response of cmd */
+  CREATE_RESPONSE_ERR = 0x74,
+  /** Execution of cmd failed */
+  CMD_ERR = 0x75,
 }
 
 export function createIsEnum <T extends EnumLike> (e: T): (val: any) => val is T[keyof T] {
@@ -624,25 +654,10 @@ export const isSlot = /* @__PURE__ */ createIsEnum(Slot)
 export const isTagType = /* @__PURE__ */ createIsEnum(TagType)
 export const isUltraResCode = /* @__PURE__ */ createIsEnum(UltraResCode)
 
-export const isFailedUltraResCode = /* @__PURE__ */ createIsValueOfArr([
-  UltraResCode.HF_TAG_NOT_FOUND,
-  UltraResCode.HF_ERR_STAT,
-  UltraResCode.HF_ERR_CRC,
-  UltraResCode.HF_COLLISION,
-  UltraResCode.HF_ERR_BCC,
-  UltraResCode.MF_ERR_AUTH,
-  UltraResCode.HF_ERR_PARITY,
-  UltraResCode.HF_ERR_ATS,
-  UltraResCode.EM410X_TAG_NOT_FOUND,
-  UltraResCode.LF_TAG_NO_FOUND,
-  UltraResCode.HIDPROX_TAG_NO_FOUND,
-  UltraResCode.PAR_ERR,
-  UltraResCode.DEVICE_MODE_ERROR,
-  UltraResCode.INVALID_CMD,
-  UltraResCode.NOT_IMPLEMENTED,
-  UltraResCode.FLASH_WRITE_FAIL,
-  UltraResCode.FLASH_READ_FAIL,
-  UltraResCode.INVALID_SLOT_TYPE,
+export const isSuccessUltraResCode = /* @__PURE__ */ createIsValueOfArr([
+  UltraResCode.HF_TAG_OK,
+  UltraResCode.LF_TAG_OK,
+  UltraResCode.DEVICE_SUCCESS,
 ] as const)
 export const isMfuEmuTagType = /* @__PURE__ */ createIsValueOfArr([
   TagType.MF0_ICU1,
@@ -670,6 +685,13 @@ export const TagTypeLfIdLen = /* @__PURE__ */ new Map<TagType, number>([
   [TagType.EM410X_32, 5],
   [TagType.EM410X_64, 5],
   [TagType.EM410X_ELECTRA, 13],
+  [TagType.PAC, 8],
+  [TagType.Viking, 4],
+  [TagType.Jablotron, 5],
+  [TagType.HIDProx, 13],
+  [TagType.ioProx, 16],
+  [TagType.Pyramid, 16],
+  [TagType.IDTECK, 8],
 ])
 
 // facility, id, issueLevel, oem
@@ -890,9 +912,8 @@ export const UltraErrMsg = /* @__PURE__ */ new Map([
   [UltraResCode.HF_ERR_ATS, 'HF tag was supposed to send ATS but didn\'t'],
 
   [UltraResCode.LF_TAG_OK, 'LF tag operation succeeded'],
-  [UltraResCode.EM410X_TAG_NOT_FOUND, 'EM410x tag not found'],
   [UltraResCode.LF_TAG_NO_FOUND, 'LF tag not found'],
-  [UltraResCode.HIDPROX_TAG_NO_FOUND, 'HIDProx tag not found'],
+  [UltraResCode.LF_TAG_LOGIN_REQUIRED, 'LF tag login required'],
 
   [UltraResCode.PAR_ERR, 'invalid param'],
   [UltraResCode.DEVICE_MODE_ERROR, 'wrong device mode'],
@@ -902,6 +923,9 @@ export const UltraErrMsg = /* @__PURE__ */ new Map([
   [UltraResCode.FLASH_WRITE_FAIL, 'Flash write failed'],
   [UltraResCode.FLASH_READ_FAIL, 'Flash read failed'],
   [UltraResCode.INVALID_SLOT_TYPE, 'Invalid slot tagType'],
+  [UltraResCode.MEM_ERR, 'Memory error'],
+  [UltraResCode.CREATE_RESPONSE_ERR, 'Failed to create response'],
+  [UltraResCode.CMD_ERR, 'Cmd execution failed'],
 ])
 
 export const DfuErrMsg = /* @__PURE__ */ new Map<number, string>([

@@ -22,7 +22,8 @@ async function absolutizeLlmsTxtLinks (): Promise<void> {
 
   let cnt = 0
   let isFenced = false
-  const lines = (await fsPromises.readFile(LLMS_TXT, 'utf8')).split('\n').map(line => {
+  const content = await fsPromises.readFile(LLMS_TXT, 'utf8')
+  const lines = content.split('\n').map(line => {
     if (line.trimStart().startsWith('```')) isFenced = !isFenced
     if (isFenced) return line // a JS sample like `fns[0](arg)` is not a link
     return line.replace(MARKDOWN_LINK, (matched, prefix, url, suffix) => {
@@ -31,7 +32,7 @@ async function absolutizeLlmsTxtLinks (): Promise<void> {
       return `${prefix}${getSiteurl(url)}${suffix}`
     })
   })
-  await fsPromises.writeFile(LLMS_TXT, lines.join('\n'), 'utf8')
+  if (cnt > 0) await fsPromises.writeFile(LLMS_TXT, lines.join('\n'), 'utf8')
   console.log(`Rewrote ${cnt} relative links in llms.txt to ${getSiteurl()}`)
 }
 
@@ -44,9 +45,9 @@ async function replaceVersionPlaceholder (): Promise<void> {
   for (let filepath of verFiles) {
     try {
       filepath = path.resolve(__dirname, filepath)
-      let content = await fsPromises.readFile(filepath, 'utf8')
-      content = content.replace(/ = [.]{3}/g, ` = &#39;${pkg.version}&#39;`)
-      await fsPromises.writeFile(filepath, content, 'utf8')
+      const content = await fsPromises.readFile(filepath, 'utf8')
+      const replaced = content.replace(/ = [.]{3}/g, ` = &#39;${pkg.version}&#39;`)
+      if (replaced !== content) await fsPromises.writeFile(filepath, replaced, 'utf8')
     } catch (err) {
       err.message = `${err.message}, filepath: ${filepath}`
       console.error(err)

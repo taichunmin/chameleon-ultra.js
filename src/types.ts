@@ -134,6 +134,78 @@ export interface Mf1KnownBlockKey {
 }
 
 /** @inline @expand */
+export interface IoProxTag {
+  /** The version of ioProx tag. */
+  ver: number
+  /** The facility code of ioProx tag. */
+  fc: number
+  /** The card number of ioProx tag. */
+  cn: number
+  /** The 8 bytes Raw Frame of ioProx tag. */
+  raw: Buffer
+}
+
+/** @inline @expand */
+export interface JablotronTag {
+  /** The 5 bytes Tag ID of Jablotron tag, without preamble and checksum. */
+  id: Buffer
+  /** The card number decoded from `id`, can not be encoded back to `id`. */
+  cn: number
+}
+
+/** @inline @expand */
+export interface PacTag {
+  /** The 8 bytes Tag ID of PAC/Stanley tag. */
+  id: Buffer
+  /** The 8 ASCII characters card number decoded from `id`. */
+  cn: string
+}
+
+/** @inline @expand */
+export interface IdteckTag {
+  /** The 8 bytes Raw Frame of IDTECK tag (4 bytes preamble + 4 bytes payload). */
+  raw: Buffer
+  /** The 24 bits card number, `undefined` if preamble or checksum is invalid. */
+  cn?: number
+}
+
+/** @inline @expand */
+export interface PyramidTag {
+  /** The 16 bytes (128 bits) Raw Frame of Pyramid tag. */
+  raw: Buffer
+  /** The format length in bits. */
+  len: number
+  /** The facility code, `undefined` if the format length is not recognized. */
+  fc?: number
+  /** The card number. */
+  cn: number
+}
+
+/** @inline @expand */
+export interface Em4x05Tag {
+  /** The configuration word in block 0. */
+  config: number
+  /** The UID of EM4x05 tag. */
+  uid: number
+  /** The high 32 bits of EM4x69 UID, `0` for EM4x05. */
+  uidHi: number
+  /** Whether the tag is EM4x69 with 64 bits UID. */
+  isEm4x69: boolean
+}
+
+/** @inline @expand */
+export interface T55xxWriteBlockArgs {
+  /** The block number, `0` ~ `7` for page 0 and `0` ~ `3` for page 1. */
+  block: number
+  /** The 4 bytes data to be written. */
+  data: Buffer
+  /** The 4 bytes key of t55xx tag, omit for open write. */
+  key?: Buffer
+  /** Write to page 1 instead of page 0. */
+  page1?: boolean
+}
+
+/** @inline @expand */
 export type OptionalHidProxTag = SetOptional<HidProxTag, 'format' | 'fc' | 'il' | 'oem'>
 
 /** @inline @expand */
