@@ -165,6 +165,31 @@ A tool to scan LF tags, write them to T55xx tags and emulate them on ChameleonUl
 
 - - -
 
+## [emv.html](https://taichunmin.idv.tw/chameleon-ultra.js/emv.html)
+
+A tool to read EMV contactless cards, export/import Proxmark3 JSON dumps and emulate them on ChameleonUltra.
+
+<h3>Features</h3>
+
+- Read by firmware (first Application, one call) or by host (every Application, PDOL filled from editable Terminal Data)
+- Card summary and TLV tree, sensitive data hidden by default
+- Export Proxmark3 `emv scan` JSON (default or `-e` layout), import Proxmark3 or ChameleonUltra CLI JSON
+- Emulate an EMV Dump in a slot
+
+- - -
+
+## [emv-scanner.html](https://taichunmin.idv.tw/chameleon-ultra.js/emv-scanner.html)
+
+A tool to continuously scan EMV contactless cards and export Proxmark3 JSON dumps.
+
+<h3>Features</h3>
+
+- Continuously read by firmware (first Application) or by host (every Application)
+- List label, PAN, expiry, AID and UID of each card, PAN masked by default
+- Export each card as Proxmark3 `emv scan` JSON, which can be imported into [emv.html](https://taichunmin.idv.tw/chameleon-ultra.js/emv.html)
+
+- - -
+
 ## [lf-em410x.html](https://taichunmin.idv.tw/chameleon-ultra.js/lf-em410x.html) (deprecated)
 
 Deprecated, please use [lf-tags.html](https://taichunmin.idv.tw/chameleon-ultra.js/lf-tags.html) instead.

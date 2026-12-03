@@ -1,0 +1,373 @@
+extends /include/bootstrap5
+
+block beforehtml
+  -
+    title = 'EMV Contactless'
+    description = 'Read, export and emulate EMV contactless cards.'
+    ogUrl = `${baseurl}emv.html`
+
+block style
+  style
+    :sass
+      [v-cloak]
+        display: none
+      summary.tlv-summary
+        list-style: none
+        &::-webkit-details-marker
+          display: none
+      .tlv-children
+        border-left: 1px dashed var(--bs-border-color)
+        margin-left: .4rem
+        padding-left: .6rem
+      .text-break-all
+        word-break: break-all
+
+block content
+  #app
+    nav-bar(baseurl=baseurl)
+    .container.font-monospace.p-3.pb-5(v-cloak)
+      header.text-center.mb-3
+        h4.d-flex.justify-content-center.align-items-center.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          .ls-n2px #{title}
+      include /include/bootstrap5-adapter-content
+      input.d-none(type="file", accept=".json,application/json", ref="dumpImportInput", @change="dumpImport?.cb?.($event.target.files[0])", @cancel="dumpImport?.cb?.()")
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/credit-card-wireless-outline.svg)")
+          | Read Card
+        .card-body
+          .row.g-2.mb-2
+            .col: button.btn.w-100.btn-outline-primary.icon-link.justify-content-center.ls-n1px(type="button", @click="btnScan('firmware')")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-down-outline.svg)")
+              | Read by Firmware
+            .col: button.btn.w-100.btn-outline-primary.icon-link.justify-content-center.ls-n1px(type="button", @click="btnScan('host')")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-down-outline.svg)")
+              | Read by Host
+          ul.fs-14px.text-body-secondary.ps-3.mb-2
+            li #[b Firmware]: fast, reads the first Application only.
+            li #[b Host]: slower, reads every Application with the Terminal Data below.
+          details.mb-2
+            summary.fs-14px.mb-2 Terminal Data (Host only)
+            p.fs-14px.text-body-secondary.mb-2 Leave empty for auto.
+            .input-group.input-group-sm.mb-1(v-for="item in terminalDataFields", :key="item.tag")
+              label.input-group-text.justify-content-center(:for="`ls-td-${item.tag}`", :title="item.name", style="width: 4.5rem") {{ item.tag }}
+              input.form-control.form-control-sm(:id="`ls-td-${item.tag}`", :placeholder="item.auto ? 'auto' : ''", :title="item.hint", v-model.trim="ls.terminalData[item.tag]")
+            button.btn.btn-sm.w-100.btn-outline-danger.icon-link.justify-content-center.ls-n1px(type="button", @click="btnTerminalDataReset")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/restore.svg)")
+              | Reset Terminal Data
+          p.fs-14px.text-body-secondary.mb-0 Place the card on the front (LED side).
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-document-outline.svg)")
+          | EMV Dumps
+        .card-body
+          .row.g-2.mb-2
+            .col: button.btn.w-100.btn-outline-success.icon-link.justify-content-center(type="button", @click="btnImport")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-import-outline.svg)")
+              | Import
+            .col: button.btn.w-100.btn-outline-danger.icon-link.justify-content-center(type="button", :disabled="!dump", @click="btnRemove")
+              span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+              | Remove
+          p.fs-14px.text-body-secondary.mb-0(v-if="!dump") No dump yet. Read a card or import a JSON.
+          template(v-else)
+            ul.nav.nav-tabs.mb-2
+              li.nav-item(v-for="(item, idx) in dumps", :key="idx")
+                button.nav-link.px-2.py-1.fs-14px(type="button", :class="{ active: idx === ss.active }", @click="ss.active = idx") {{ item.summary.label ?? item.summary.aid }}
+            .d-flex.justify-content-between.align-items-center.mb-1
+              h6.mb-0 Summary
+              button.btn.btn-sm.btn-outline-secondary.icon-link(type="button", title="Show/hide sensitive data", @click="sensitiveVisible = !sensitiveVisible")
+                span.svgmask.fs-1dot5em(:style="`--svgmask-url: url(https://api.iconify.design/mdi/${sensitiveVisible ? 'eye-outline' : 'eye-off-outline'}.svg)`")
+            table.table.table-sm.table-bordered.fs-14px.mb-2
+              tbody
+                tr(v-for="row in summaryRows", :key="row.key")
+                  th.text-nowrap(style="width: 1%") {{ row.key }}
+                  td.text-break-all {{ row.sensitive && !sensitiveVisible ? maskText(row.value) : (row.value ?? '-') }}
+            h6.mb-1 TLV
+            .fs-14px.mb-2
+              details.mb-1(v-for="section in tlvSections", :key="section.key", open)
+                summary.fw-bold {{ section.key }}
+                .tlv-children
+                  tlv-node(:tlv="section.tlv", :visible="sensitiveVisible")
+            .row.g-2
+              .col-12.col-sm-6: button.btn.btn-sm.w-100.btn-outline-primary.icon-link.justify-content-center.ls-n1px(type="button", @click="btnExport(false)")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-export-outline.svg)")
+                | Export PM3 JSON
+              .col-12.col-sm-6: button.btn.btn-sm.w-100.btn-outline-primary.icon-link.justify-content-center.ls-n1px(type="button", @click="btnExport(true)")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-export-outline.svg)")
+                | Export PM3 JSON (-e)
+            p.fs-14px.text-body-secondary.mt-2.mb-0 Default: lossless, works with CLI <code>emv load</code>. <code>-e</code>: TLV tree, like <code>emv scan -e</code>.
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          | Emulate in Slot
+        .card-body
+          .input-group.input-group-sm.mb-2
+            label.input-group-text.justify-content-center(for="ss-slot") slot
+            select.form-select.form-select-sm#ss-slot(v-model.number="ss.slot")
+              option(v-for="i of 8", :key="i", :value="i - 1") Slot {{ i }}
+          button.btn.w-100.btn-outline-primary.icon-link.justify-content-center(type="button", :disabled="!dump", @click="btnEmulate")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/login.svg)")
+            | Emulate
+          p.fs-14px.text-body-secondary.mt-2.mb-0 Replaces the HF tag of the slot. Up to 12 responses; responses over 253 bytes are lost on reboot.
+  include /include/bootstrap5-navbar-content
+
+block script
+  script(type="module").
+    import { Buffer, ChameleonUltra, DeviceMode, EmvDump, EmvTags, FreqType } from 'chameleon-ultra.js'
+    import Debug from 'chameleon-ultra.js/plugin/Debug'
+    import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
+    import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+    import _ from 'lodash'
+    import { computed, createApp, reactive, ref, useTemplateRef, watch } from 'vue'
+    import { btnAdapterTips, loadPageStorage, savePageStorage, showLoading, swalConfirm, swalFire } from '@app/js/bootstrap5-utils.mjs'
+    import NavBar from '@app/js/bootstrap5-navbar.mjs'
+    import Swal from 'sweetalert2'
+
+    const ultraUsb = new ChameleonUltra()
+    await ultraUsb.use(new Debug())
+    await ultraUsb.use(new WebserialAdapter())
+    const ultraBle = new ChameleonUltra()
+    await ultraBle.use(new Debug())
+    await ultraBle.use(new WebbleAdapter())
+    const toHex = buf => _.toUpper(buf.toString('hex'))
+
+    // from PM3 emv_defparams.json
+    const terminalDataFields = [
+      { tag: '9A', hint: 'Transaction Date, YYMMDD', value: '', auto: true },
+      { tag: '9C', hint: 'Transaction Type, 00: Goods and service, 01: Cash', value: '00' },
+      { tag: '9F02', hint: 'Amount, authorized, numeric in cents', value: '000000000100' },
+      { tag: '5F2A', hint: 'Transaction Currency Code, USD 0840, EUR 0978, TWD 0901', value: '0980' },
+      { tag: '9F1A', hint: 'Terminal Country Code', value: '7275' },
+      { tag: '9F66', hint: 'TTQ, qVSDC 26000000, MSD 86000000, VSDC 46000000', value: '26000000' },
+      { tag: '9F37', hint: 'Unpredictable Number, 4 bytes', value: '', auto: true },
+      { tag: '9F6A', hint: 'Unpredictable Number (MSD for UDOL), 4 bytes', value: '', auto: true },
+    ].map(item => ({ ...item, name: EmvTags.get(parseInt(item.tag, 16))?.[0] ?? item.tag }))
+    const terminalDataDefault = () => _.fromPairs(_.map(terminalDataFields, item => [item.tag, item.value]))
+
+    // PAN, track data, cardholder name
+    const sensitiveTags = new Set([0x56, 0x57, 0x5A, 0x5F20, 0x9F0B, 0x9F1F, 0x9F20, 0x9F6B])
+
+    function maskText (text) {
+      if (_.isNil(text)) return '-'
+      return _.repeat('•', Math.min(`${text}`.length, 16))
+    }
+
+    function tlvValueText (tlv) {
+      const { format, value } = tlv
+      if (format === 'string') return JSON.stringify(value.toString('ascii'))
+      if (format === 'yymmdd' && value.length === 3) return `20${value.toString('hex').replace(/^(..)(..)(..)$/, '$1-$2-$3')}`
+      return null
+    }
+
+    const TlvNode = {
+      name: 'TlvNode',
+      props: { tlv: { type: Object, required: true }, visible: Boolean },
+      setup (props) {
+        const isSensitive = computed(() => sensitiveTags.has(props.tlv.tag))
+        const hex = computed(() => isSensitive.value && !props.visible ? maskText(props.tlv.value.toString('hex')) : toHex(props.tlv.value))
+        const decoded = computed(() => isSensitive.value && !props.visible ? null : tlvValueText(props.tlv))
+        return { hex, decoded }
+      },
+      template: `
+        <details v-if="tlv.children" open>
+          <summary class="tlv-summary"><span class="text-primary">{{ tlv.tagHex }}</span> <span class="text-body-secondary">{{ tlv.name ?? 'Unknown' }}</span></summary>
+          <div class="tlv-children">
+            <tlv-node v-for="(child, idx) in tlv.children" :key="idx" :tlv="child" :visible="visible" />
+          </div>
+        </details>
+        <div v-else class="text-break-all">
+          <span class="text-primary">{{ tlv.tagHex }}</span> <span class="text-body-secondary">{{ tlv.name ?? 'Unknown' }}</span>
+          <div class="ms-3">{{ hex || '(empty)' }}<span v-if="decoded" class="text-success ms-2">{{ decoded }}</span></div>
+        </div>`,
+    }
+
+    window.vm = createApp({
+      components: { NavBar, TlvNode },
+      setup () {
+        const ls = reactive({
+          adapter: 'ble',
+          terminalData: terminalDataDefault(),
+        })
+        const ss = reactive({
+          active: 0,
+          dumps: [], // PM3 JSON
+          slot: 7,
+        })
+        const sensitiveVisible = ref(false)
+        const dumpImport = reactive({ cb: null })
+        const dumpImportInputRef = useTemplateRef('dumpImportInput')
+
+        loadPageStorage(localStorage, ls)
+        loadPageStorage(sessionStorage, ss)
+        watch(ls, () => { savePageStorage(localStorage, ls) }, { deep: true })
+        watch(ss, () => { savePageStorage(sessionStorage, ss) }, { deep: true })
+
+        const ultra = computed(() => ls.adapter === 'usb' ? ultraUsb : ultraBle)
+        const logError = err => { ultra.value.emitter.emit('error', err) }
+
+        const dumps = computed(() => _.map(ss.dumps, json => {
+          try {
+            return EmvDump.fromJson(json)
+          } catch (err) {
+            logError(err)
+            return null
+          }
+        }).filter(Boolean))
+        const dump = computed(() => dumps.value[ss.active] ?? null)
+
+        const summaryRows = computed(() => {
+          const d = dump.value
+          if (_.isNil(d)) return []
+          const summary = d.summary
+          return [
+            { key: 'AID', value: summary.aid },
+            { key: 'Label', value: summary.label },
+            { key: 'PAN', value: summary.pan, sensitive: true },
+            { key: 'Expiry', value: summary.expiry },
+            { key: 'Name', value: summary.cardholderName, sensitive: true },
+            { key: 'UID', value: toHex(d.uid) },
+            { key: 'ATQA', value: toHex(d.atqa.toReversed()) },
+            { key: 'SAK', value: toHex(d.sak) },
+            { key: 'ATS', value: toHex(d.ats) },
+          ]
+        })
+
+        const tlvSections = computed(() => {
+          const d = dump.value
+          if (_.isNil(d)) return []
+          return [
+            { key: 'SELECT PPSE', tlv: d.ppse },
+            { key: 'SELECT AID', tlv: d.fci },
+            { key: 'GPO', tlv: d.gpo },
+            ..._.map(d.records, rec => ({ key: `READ RECORD SFI=${rec.sfi} REC=${rec.recordNum}`, tlv: rec.data })),
+          ].filter(section => !_.isNil(section.tlv))
+        })
+
+        function addDumps (newDumps) {
+          const jsons = _.map(newDumps, d => d.toJson())
+          const keyOf = json => `${json.Card.Contactless.UID}|${json.Application.AID}`
+          const keys = new Set(_.map(jsons, keyOf))
+          ss.dumps = [...jsons, ..._.filter(ss.dumps, json => !keys.has(keyOf(json)))]
+          ss.active = 0
+        }
+
+        function terminalData () {
+          const data = {}
+          for (const [tag, hex] of _.toPairs(ls.terminalData)) {
+            if (_.isEmpty(hex)) continue
+            if (!/^(?:[0-9a-fA-F]{2})+$/.test(hex)) throw new Error(`Terminal Data ${tag} must be hex`)
+            data[tag] = Buffer.from(hex, 'hex')
+          }
+          return data
+        }
+
+        async function btnScan (mode) {
+          try {
+            const td = mode === 'host' ? terminalData() : null
+            showLoading({ text: 'Reading card...' })
+            const newDumps = mode === 'host'
+              ? await ultra.value.emvScanByHost({ terminalData: td })
+              : await ultra.value.emvScanByFirmware()
+            if (newDumps.length === 0) throw new Error('No EMV Application found.')
+            addDumps(newDumps)
+            sensitiveVisible.value = false
+            await swalFire({ icon: 'success', title: `${newDumps.length} Application(s) read.` })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Read failed', text: err.message })
+          }
+        }
+
+        function btnTerminalDataReset () {
+          ls.terminalData = terminalDataDefault()
+        }
+
+        async function btnImport () {
+          try {
+            const file = await new Promise(resolve => {
+              dumpImport.cb = resolve
+              const inputEl = dumpImportInputRef.value
+              inputEl.value = ''
+              inputEl.click()
+            })
+            if (_.isNil(file)) return
+            if (file.size > 1e6) throw new Error(`File size too large: ${file.size} bytes`)
+            addDumps([EmvDump.fromJson(JSON.parse(await file.text()))])
+            sensitiveVisible.value = false
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Import failed', text: err.message })
+          }
+        }
+
+        async function btnRemove () {
+          if (!await swalConfirm('Remove this dump?', 'Yes', 'Cancel')) return
+          ss.dumps.splice(ss.active, 1)
+          ss.active = Math.max(0, Math.min(ss.active, ss.dumps.length - 1))
+        }
+
+        function btnExport (extract) {
+          const d = dump.value
+          if (_.isNil(d)) return
+          const json = d.toJson({ extract })
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' }))
+          link.download = `emv-${toHex(d.uid)}-${toHex(d.aid)}${extract ? '-e' : ''}.json`
+          link.click()
+          setTimeout(() => { URL.revokeObjectURL(link.href) }, 1e3)
+        }
+
+        async function btnEmulate () {
+          const d = dump.value
+          if (_.isNil(d)) return
+          const { slot } = ss
+          try {
+            showLoading({ text: 'Loading slot name...' })
+            const slotName = await ultra.value.cmdSlotGetFreqName(slot, FreqType.HF) ?? '(no name)'
+            Swal.close()
+            if (!await swalConfirm(`Replace HF tag of slot ${slot + 1} "${slotName}"?`, 'Yes', 'Cancel')) return
+            showLoading({ text: 'Emulating...' })
+            const res = await ultra.value.emvLoadToSlot(slot, d)
+            await ultra.value.cmdSlotSetFreqName(slot, FreqType.HF, _.truncate(`EMV ${d.summary.label ?? d.summary.aid}`, { length: 32, omission: '' }))
+            await ultra.value.cmdChangeDeviceMode(DeviceMode.TAG)
+            const warnings = [
+              ..._.map(res.ramOnly, item => `${item.label}: ${item.resp.length} bytes, lost after reboot`),
+              ..._.map(res.skipped, item => `${item.label}: skipped, ${item.reason === 'full' ? 'slot is full' : `${item.resp.length} bytes is too long`}`),
+            ]
+            if (warnings.length === 0) await swalFire({ icon: 'success', title: `Slot ${slot + 1} is emulating`, text: `${res.loaded.length} responses loaded.` })
+            else {
+              await swalFire({
+                icon: 'warning',
+                title: `Slot ${slot + 1} is emulating`,
+                html: `<p>${res.loaded.length} responses loaded.</p><ul class="text-start fs-14px">${_.map(warnings, w => `<li>${_.escape(w)}</li>`).join('')}</ul>`,
+              })
+            }
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Emulate failed', text: err.message })
+          }
+        }
+
+        return {
+          btnAdapterTips,
+          btnEmulate,
+          btnExport,
+          btnImport,
+          btnRemove,
+          btnScan,
+          btnTerminalDataReset,
+          dump,
+          dumpImport,
+          dumps,
+          ls,
+          maskText,
+          sensitiveVisible,
+          ss,
+          summaryRows,
+          terminalDataFields,
+          tlvSections,
+          ultra,
+        }
+      },
+    }).mount('#app')
