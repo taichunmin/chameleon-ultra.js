@@ -1,0 +1,201 @@
+extends /include/bootstrap5
+
+block beforehtml
+  -
+    title = 'EMV Scanner'
+    description = 'Scan EMV contactless cards continuously.'
+    ogUrl = `${baseurl}emv-scanner.html`
+
+block style
+  style
+    :sass
+      [v-cloak]
+        display: none
+
+block content
+  #app
+    nav-bar(baseurl=baseurl)
+    .container.font-monospace.p-3.pb-5(v-cloak)
+      header.text-center.mb-3
+        h4.d-flex.justify-content-center.align-items-center.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          .ls-n2px #{title}
+      include /include/bootstrap5-adapter-content
+      .input-group.input-group-sm.mb-2
+        label.input-group-text.justify-content-center(for="ls-mode") Read by
+        select.form-select.form-select-sm#ls-mode(v-model="ls.mode", :disabled="scanning")
+          option(value="firmware") Firmware (fast)
+          option(value="host") Host (all Applications)
+      .row.g-2.ls-n1px.mb-2
+        .col
+          button.btn.w-100.btn-outline-danger.icon-link.justify-content-center.ls-n1px(type="button", @click="btnClear")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/restore.svg)")
+            | Reset
+        .col
+          button.btn.w-100.btn-outline-success.icon-link.justify-content-center.ls-n1px(v-if="!scanning", type="button", @click="btnScanStart")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/play.svg)")
+            | Start Scan
+          button.btn.w-100.btn-outline-warning.icon-link.justify-content-center.ls-n1px(v-else, type="button", @click="btnScanStop")
+            span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/stop.svg)")
+            | Stop Scan
+      p.fs-14px.text-body-secondary.mb-3 Place the card on the front (LED side). Import an exported JSON in #[a(href=`${baseurl}emv.html`, target="_blank") EMV Contactless] to view or emulate it.
+      .d-flex.justify-content-between.align-items-center.mb-1
+        small.text-body-secondary {{ rows.length }} card(s)
+        button.btn.btn-sm.btn-outline-secondary.icon-link(type="button", title="Show/hide sensitive data", @click="sensitiveVisible = !sensitiveVisible")
+          span.svgmask.fs-1dot5em(:style="`--svgmask-url: url(https://api.iconify.design/mdi/${sensitiveVisible ? 'eye-outline' : 'eye-off-outline'}.svg)`")
+      .table-responsive.fw-light.ls-n1px.text-nowrap(style="font-size: .85rem")
+        table.table.table-striped.table-bordered.table-sm.text-center.align-middle
+          thead: tr
+            th Time
+            th Label
+            th PAN
+            th Expiry
+            th AID
+            th UID
+            th JSON
+          tbody
+            tr(
+              v-for="row in rows",
+              :key="row.key",
+              :class="row.ts + 1000 > tsnow ? 'animate__animated animate__flash' : ''",
+            )
+              td {{ dayjs(row.ts).format('MM/DD HH:mm:ss') }}
+              td.text-start {{ row.label ?? '-' }}
+              td.text-start {{ sensitiveVisible ? (row.pan ?? '-') : maskPan(row.pan) }}
+              td {{ row.expiry ?? '-' }}
+              td.text-start {{ row.aid }}
+              td.text-start {{ row.uid }}
+              td: button.btn.btn-sm.btn-outline-primary.py-0.icon-link(type="button", title="Export PM3 JSON", @click="btnExport(row)")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-export-outline.svg)")
+  include /include/bootstrap5-navbar-content
+
+block script
+  script(type="module").
+    import { ChameleonUltra, EmvDump, UltraResCode } from 'chameleon-ultra.js'
+    import Debug from 'chameleon-ultra.js/plugin/Debug'
+    import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
+    import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+    import dayjs from 'dayjs'
+    import _ from 'lodash'
+    import { computed, createApp, reactive, ref, watch } from 'vue'
+    import { btnAdapterTips, loadPageStorage, savePageStorage, showLoading, sleep, swalFire } from '@app/js/bootstrap5-utils.mjs'
+    import NavBar from '@app/js/bootstrap5-navbar.mjs'
+    import Swal from 'sweetalert2'
+
+    const ultraUsb = new ChameleonUltra()
+    await ultraUsb.use(new Debug())
+    await ultraUsb.use(new WebserialAdapter())
+    const ultraBle = new ChameleonUltra()
+    await ultraBle.use(new Debug())
+    await ultraBle.use(new WebbleAdapter())
+    const toHex = buf => _.toUpper(buf.toString('hex'))
+
+    function maskPan (pan) {
+      if (_.isNil(pan)) return '-'
+      return `${_.repeat('•', Math.max(pan.length - 4, 0))}${pan.slice(-4)}`
+    }
+
+    window.vm = createApp({
+      components: { NavBar },
+      setup () {
+        const ls = reactive({ adapter: 'ble', mode: 'firmware' })
+        const ss = reactive({ cards: [] })
+        const scanning = ref(false)
+        const sensitiveVisible = ref(false)
+        const tsnow = ref(Date.now())
+
+        loadPageStorage(localStorage, ls)
+        loadPageStorage(sessionStorage, ss)
+        watch(ls, () => { savePageStorage(localStorage, ls) }, { deep: true })
+        watch(ss, () => { savePageStorage(sessionStorage, ss) }, { deep: true })
+
+        const ultra = computed(() => ls.adapter === 'usb' ? ultraUsb : ultraBle)
+        const logError = err => { ultra.value.emitter.emit('error', err) }
+
+        // UID may be random, use PAN
+        const cardKey = dump => `${dump.summary.pan ?? toHex(dump.uid)}|${toHex(dump.aid)}`
+
+        const rows = computed(() => _.flatMap(ss.cards, ({ ts, json }) => {
+          try {
+            const dump = EmvDump.fromJson(json)
+            return [{ ...dump.summary, dump, key: cardKey(dump), ts, uid: toHex(dump.uid) }]
+          } catch (err) {
+            logError(err)
+            return []
+          }
+        }))
+
+        function addDumps (dumps) {
+          const ts = Date.now()
+          const keys = new Set(_.map(dumps, cardKey))
+          const kept = _.filter(ss.cards, ({ json }) => {
+            try {
+              return !keys.has(cardKey(EmvDump.fromJson(json)))
+            } catch { return false }
+          })
+          ss.cards = [..._.map(dumps, dump => ({ ts, json: dump.toJson() })), ...kept]
+        }
+
+        async function btnScanStart () {
+          try {
+            showLoading({ text: 'Connecting...' })
+            const version = await ultra.value.cmdGetGitVersion()
+            ultra.value.emitter.emit('debug', `Git version: ${version}`)
+            scanning.value = true
+            Swal.close() // scanning started
+            while (scanning.value) {
+              try {
+                const dumps = ls.mode === 'host'
+                  ? await ultra.value.emvScanByHost()
+                  : await ultra.value.emvScanByFirmware()
+                if (dumps.length > 0) addDumps(dumps)
+              } catch (err) {
+                if (!ultra.value.isConnected() || err.status === UltraResCode.INVALID_CMD) throw err // e.g. old firmware
+              }
+              tsnow.value = Date.now()
+              await sleep(50)
+            }
+            Swal.close() // scanning stopped
+          } catch (err) {
+            scanning.value = false
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Scan failed', text: err.message })
+          }
+        }
+
+        async function btnScanStop () {
+          showLoading({ text: 'Stopping...' })
+          scanning.value = false
+        }
+
+        function btnClear () {
+          ss.cards = []
+        }
+
+        function btnExport (row) {
+          const { dump } = row
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(dump.toJson(), null, 2)], { type: 'application/json' }))
+          link.download = `emv-${toHex(dump.uid)}-${toHex(dump.aid)}.json`
+          link.click()
+          setTimeout(() => { URL.revokeObjectURL(link.href) }, 1e3)
+        }
+
+        return {
+          btnAdapterTips,
+          btnClear,
+          btnExport,
+          btnScanStart,
+          btnScanStop,
+          dayjs,
+          ls,
+          maskPan,
+          rows,
+          scanning,
+          sensitiveVisible,
+          ss,
+          tsnow,
+          ultra,
+        }
+      },
+    }).mount('#app')

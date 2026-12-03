@@ -5,6 +5,7 @@ import * as _ from 'lodash-es'
 import CustomEventTarget from './CustomEventTarget'
 import * as Decoder from './decoder'
 import { bufIsLenOrFail } from './decoder'
+import { EMV_PPSE_NAME, EmvDump, EmvTlv, emvBuildDolData, emvDefaultTerminalData } from './Emv'
 import { EventAsyncGenerator } from './EventAsyncGenerator'
 import { type MiddlewareComposeFn, middlewareCompose, sleep, versionCompare } from './helper'
 
@@ -66,6 +67,9 @@ import {
 } from './enums'
 import {
   type DfuImage,
+  type EmvApduPair,
+  type EmvLoadToSlotResp,
+  type EmvTerminalData,
   type Hf14aTagInfo,
   type Em4x05Tag,
   type HidProxTag,
@@ -88,6 +92,9 @@ import {
 const READ_DEFAULT_TIMEOUT = 5e3
 const START_OF_FRAME = new Buffer(2).writeUInt16BE(0x11EF)
 const VERSION_SUPPORTED = { gte: '2.0', lt: '3.0' } as const
+const TCL_FSC_TABLE = [16, 24, 32, 40, 48, 64, 96, 128, 256]
+// Visa, Mastercard, Maestro, Amex, JCB, Discover, UnionPay
+const EMV_WELL_KNOWN_AIDS = ['A0000000031010', 'A0000000041010', 'A0000000043060', 'A00000002501', 'A0000000651010', 'A0000001523010', 'A000000333010101', 'A000000333010102', 'A000000333010103']
 
 function isMf1BlockNo (block: any): boolean {
   return _.isInteger(block) && block >= 0 && block <= 0xFF
@@ -174,6 +181,7 @@ export class ChameleonUltra {
   #isDisconnecting: boolean = false
   #rxReader: ReadableStreamDefaultReader<Buffer> | null = null
   #supportedCmds: Set<Cmd> = new Set<Cmd>()
+  #tcl: { blockNum: number, fsc: number } | null = null
   readonly #emitErr: (err: Error) => void
   readonly #hooks = new Map<string, ReturnType<typeof middlewareCompose>>()
   readonly #middlewares = new Map<string, MiddlewareComposeFn[]>()
@@ -2071,6 +2079,226 @@ export class ChameleonUltra {
   }
 
   /**
+   * Scan 14a tag with RATS and keep the RF field on, for {@link ChameleonUltra.hf14a4Apdu}.
+   * @returns The anti-collision data of the tag.
+   * @throws This command will throw an error if tag not scanned or any error occured.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const antiColl = await ultra.cmdHf14aScanKeep()
+   *   console.log(_.mapValues(antiColl, val => val.toString('hex')))
+   *   // { uid: '0102030405060708', atqa: '0400', sak: '20', ats: '0578807002' }
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14aScanKeep (): Promise<Decoder.Hf14aAntiColl> {
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.HF14A_SCAN_KEEP // cmd = 2016
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd })
+    const antiColl = Decoder.Hf14aAntiColl.fromBuffer((await readResp()).data)
+    const ats = antiColl.ats
+    const fsci = ats.length >= 2 ? ats[1] & 0x0F : 2 // FSCI in T0, default 2 (32 bytes)
+    this.#tcl = { blockNum: 0, fsc: TCL_FSC_TABLE[fsci] ?? 256 }
+    return antiColl
+  }
+
+  /**
+   * Select the tag and send one APDU. The tag state is reset on every call; use {@link ChameleonUltra.hf14a4Apdu} for multi-step exchanges.
+   * @param apdu - The APDU, `1~61 bytes`.
+   * @returns The response APDU, including SW1 SW2.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = window.ChameleonUltraJS
+   *   const resp = await ultra.cmdHf14a4ReaderApdu(Buffer.from('00A404000E325041592E5359532E444446303100', 'hex'))
+   *   console.log(resp.toString('hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4ReaderApdu (apdu: Buffer): Promise<Buffer> {
+    if (!Buffer.isBuffer(apdu) || apdu.length < 1 || apdu.length > 61) throw new TypeError('apdu must be a Buffer with length between 1 and 61')
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.HF14A_4_READER_APDU // cmd = 6004
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: apdu })
+    return (await readResp()).data
+  }
+
+  /**
+   * Read the first Application of an EMV card in one firmware call. Records over about 61 bytes may be skipped.
+   * @returns The anti-collision data of the card and the exchanged APDU pairs.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { antiColl, pairs } = await ultra.cmdHf14a4EmvScan()
+   *   console.log(pairs.map(({ cmd, resp }) => `${cmd.toString('hex')} => ${resp.toString('hex')}`))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4EmvScan (): Promise<{ antiColl: Decoder.Hf14aAntiColl, pairs: EmvApduPair[] }> {
+    await this.assureDeviceMode(DeviceMode.READER)
+    const cmd = Cmd.HF14A_4_EMV_SCAN // cmd = 6005
+    const readResp = await this.#createReadRespFn({ cmd, timeout: 15e3 })
+    await this.#sendCmd({ cmd })
+    const data = (await readResp()).data
+    const antiColl = Decoder.Hf14aAntiColl.fromBuffer(data)
+    let offset = antiColl.uid.length + antiColl.ats.length + 5
+    const pairs: EmvApduPair[] = []
+    for (let i = data[offset++] ?? 0; i > 0; i--) {
+      const cmdLen = data[offset++]
+      const apdu = data.subarray(offset, offset += cmdLen)
+      const respLen = data.readUInt16LE(offset)
+      offset += 2
+      pairs.push({ cmd: apdu, resp: data.subarray(offset, offset += respLen) })
+    }
+    return { antiColl, pairs }
+  }
+
+  /**
+   * Exchange one APDU with the tag selected by {@link ChameleonUltra.cmdHf14aScanKeep}. Chaining and WTX are handled.
+   * @param apdu - The APDU.
+   * @param opts.timeout - Maximum timeout for each block in ms. Default is `1000`.
+   * @returns The response APDU, including SW1 SW2.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = window.ChameleonUltraJS
+   *   await ultra.cmdHf14aScanKeep()
+   *   const resp = await ultra.hf14a4Apdu(Buffer.from('00A404000E325041592E5359532E444446303100', 'hex'))
+   *   console.log(resp.toString('hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async hf14a4Apdu (apdu: Buffer, opts: { timeout?: number } = {}): Promise<Buffer> {
+    if (!Buffer.isBuffer(apdu) || apdu.length < 1) throw new TypeError('apdu must be a non-empty Buffer')
+    const tcl = this.#tcl
+    if (_.isNil(tcl)) throw new Error('Please invoke cmdHf14aScanKeep() first')
+    const { timeout = 1000 } = opts
+    const transceive = async (frame: Buffer): Promise<Buffer> => {
+      let resp = await this.cmdHf14aRaw({ data: frame, appendCrc: true, checkResponseCrc: true, keepRfField: true, timeout })
+      while (resp.length >= 2 && (resp[0] & 0xF7) === 0xF2) { // S(WTX)
+        resp = await this.cmdHf14aRaw({ data: Buffer.of(resp[0], resp[1] & 0x3F), appendCrc: true, checkResponseCrc: true, keepRfField: true, timeout })
+      }
+      if (resp.length < 1) throw new Error('Empty ISO14443-4 block')
+      return resp
+    }
+
+    // PCD chaining
+    const maxInf = Math.min(tcl.fsc - 3, 61)
+    const chunks = apdu.chunk(maxInf)
+    let resp = new Buffer()
+    for (let i = 0; i < chunks.length; i++) {
+      const isLast = i === chunks.length - 1
+      resp = await transceive(Buffer.concat([Buffer.of(0x02 | tcl.blockNum | (isLast ? 0 : 0x10)), chunks[i]]))
+      if (isLast) break
+      if ((resp[0] & 0xF6) !== 0xA2 || (resp[0] & 0x01) !== tcl.blockNum) throw new Error(`Unexpected ISO14443-4 block: ${toUpperHex(resp)}`)
+      tcl.blockNum ^= 1
+    }
+
+    // PICC chaining
+    const infs: Buffer[] = []
+    while (true) {
+      const pcb = resp[0]
+      if ((pcb & 0xE2) !== 0x02) throw new Error(`Unexpected ISO14443-4 block: ${toUpperHex(resp)}`)
+      if ((pcb & 0x01) === tcl.blockNum) tcl.blockNum ^= 1
+      infs.push(resp.subarray(1 + ((pcb >>> 3) & 1) + ((pcb >>> 2) & 1))) // skip CID and NAD
+      if ((pcb & 0x10) === 0) break
+      resp = await transceive(Buffer.of(0xA2 | tcl.blockNum))
+    }
+    return Buffer.concat(infs)
+  }
+
+  /**
+   * Read the first Application of an EMV card by {@link ChameleonUltra.cmdHf14a4EmvScan}.
+   * @returns The EMV Dumps, at most one.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const [dump] = await ultra.emvScanByFirmware()
+   *   console.log(dump?.summary)
+   * })(vm.ultra)
+   * ```
+   */
+  async emvScanByFirmware (): Promise<EmvDump[]> {
+    const { antiColl, pairs } = await this.cmdHf14a4EmvScan()
+    return EmvDump.fromApduPairs(antiColl, pairs)
+  }
+
+  /**
+   * Read every Application of an EMV card, sending each APDU from the host. `61xx` and `6Cxx` are handled.
+   * @param opts.terminalData - Terminal Data to fill PDOL, merged over {@link emvDefaultTerminalData}.
+   * @param opts.timeout - Maximum timeout for each block in ms. Default is `1000`.
+   * @returns One EMV Dump per Application.
+   * @group Reader/Writer Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = window.ChameleonUltraJS
+   *   const dumps = await ultra.emvScanByHost({ terminalData: { '9F66': Buffer.from('26000000', 'hex') } })
+   *   console.log(dumps.map(dump => dump.summary))
+   * })(vm.ultra)
+   * ```
+   */
+  async emvScanByHost (opts: { terminalData?: EmvTerminalData, timeout?: number } = {}): Promise<EmvDump[]> {
+    const terminalData = { ...emvDefaultTerminalData(), ...opts.terminalData }
+    const pairs: EmvApduPair[] = []
+    const apdu = async (cmd: Buffer): Promise<Buffer> => await this.hf14a4Apdu(cmd, { timeout: opts.timeout })
+    const send = async (cmd: Buffer): Promise<EmvTlv | null> => {
+      let resp = await apdu(cmd)
+      if (resp.length === 2 && resp[0] === 0x6C) resp = await apdu(Buffer.concat([cmd.subarray(0, -1), resp.subarray(1)])) // wrong Le, retry with Le = SW2
+      const datas: Buffer[] = []
+      for (let i = 0; i < 32 && resp.length >= 2 && resp[resp.length - 2] === 0x61; i++) { // 61xx: GET RESPONSE
+        datas.push(resp.subarray(0, -2))
+        resp = await apdu(Buffer.of(0x00, 0xC0, 0x00, 0x00, resp[resp.length - 1]))
+      }
+      if (datas.length > 0) resp = Buffer.concat([...datas, resp])
+      pairs.push({ cmd, resp })
+      if (resp.length < 2 || resp.readUInt16BE(resp.length - 2) !== 0x9000) return null
+      try { return EmvTlv.parse(resp.subarray(0, -2))[0] ?? null } catch { return null }
+    }
+    const select = async (name: Buffer): Promise<EmvTlv | null> => await send(Buffer.concat([Buffer.from('00A40400', 'hex'), Buffer.of(name.length), name, Buffer.of(0)]))
+
+    const antiColl = await this.cmdHf14aScanKeep()
+    try {
+      const ppse = await select(EMV_PPSE_NAME)
+      const entries = _.sortBy(_.filter(ppse?.find(0xBF0C)?.children ?? [], { tag: 0x61 }), entry => entry.find(0x87)?.value[0] ?? 0x10)
+      let aids = _.filter(_.map(entries, entry => entry.find(0x4F)?.value), Buffer.isBuffer)
+      if (aids.length === 0) aids = _.map(EMV_WELL_KNOWN_AIDS, hex => Buffer.from(hex, 'hex'))
+      for (const aid of aids) {
+        const fci = await select(aid)
+        if (_.isNil(fci)) continue
+        const pdolData = emvBuildDolData(fci.find(0x9F38)?.value ?? new Buffer(), terminalData)
+        const cmdData = new EmvTlv(0x83, pdolData).toBuffer()
+        const gpo = await send(Buffer.concat([Buffer.from('80A80000', 'hex'), Buffer.of(cmdData.length), cmdData, Buffer.of(0)]))
+        if (_.isNil(gpo)) continue
+        const afl = gpo.tag === 0x80 ? gpo.value.subarray(2) : gpo.find(0x94)?.value ?? new Buffer()
+        for (const entry of afl.chunk(4)) {
+          if (entry.length < 4) continue
+          const sfi = entry[0] >>> 3
+          if (sfi < 1 || sfi > 30) continue
+          for (let rec = entry[1]; rec >= 1 && rec <= entry[2]; rec++) await send(Buffer.of(0x00, 0xB2, rec, (sfi << 3) | 0x04, 0x00))
+        }
+      }
+    } finally {
+      this.#tcl = null
+      await this.cmdHf14aRaw({}).catch(() => {}) // turn off RF field
+    }
+    return EmvDump.fromApduPairs(antiColl, pairs)
+  }
+
+  /**
    * MIFARE Classic manipulate value block
    *
    * - Decrement: decrement value by `X` (`0` ~ `2147483647`) from src to dst
@@ -3141,6 +3369,168 @@ export class ChameleonUltra {
     const readResp = await this.#createReadRespFn({ cmd })
     await this.#sendCmd({ cmd, data: Buffer.pack(`!${uid.length + 1}p2ss${ats.length + 1}p`, uid, atqa, sak, ats) })
     await readResp()
+  }
+
+  /**
+   * Set the anti-collision data of the actived ISO14443-4 slot.
+   * @param opts.uid - The uid, `4`, `7` or `10` bytes.
+   * @param opts.atqa - `2 bytes`, the atqa in ChameleonUltra byte order.
+   * @param opts.sak - `1 byte`, the sak, usually `0x20`.
+   * @param opts.ats - The ats, including the TL byte, at most `254` bytes.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = window.ChameleonUltraJS
+   *   await ultra.cmdHf14a4SetAntiColl({
+   *     uid: Buffer.from('01020304', 'hex'),
+   *     atqa: Buffer.from('0400', 'hex'),
+   *     sak: Buffer.of(0x20),
+   *     ats: Buffer.from('0578807002', 'hex'),
+   *   })
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4SetAntiColl (opts: {
+    uid: Buffer
+    atqa: Buffer
+    sak: Buffer
+    ats: Buffer
+  }): Promise<void> {
+    const { uid, atqa, sak, ats } = opts
+    bufIsLenOrFail(uid, [4, 7, 10], 'uid')
+    bufIsLenOrFail(atqa, 2, 'atqa')
+    bufIsLenOrFail(sak, 1, 'sak')
+    if (!Buffer.isBuffer(ats) || ats.length > 254) throw new TypeError('ats must be a Buffer with length at most 254')
+    const cmd = Cmd.HF14A_4_SET_ANTI_COLL // cmd = 6002
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: Buffer.pack(`!${uid.length + 1}p2ss${ats.length + 1}p`, uid, atqa, sak, ats) })
+    await readResp()
+  }
+
+  /**
+   * Add a Static Response to the actived ISO14443-4 slot: reply `resp` to any APDU starting with `cmd`. Responses over `253` bytes are kept in RAM only.
+   * @param cmd - The command prefix to match, `1~16 bytes`.
+   * @param resp - The response, including SW1 SW2, at most `255` bytes.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = window.ChameleonUltraJS
+   *   await ultra.cmdHf14a4AddStaticResponse(Buffer.from('80A80000', 'hex'), Buffer.from('770A820200009404080101009000', 'hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4AddStaticResponse (cmd: Buffer, resp: Buffer): Promise<void> {
+    if (!Buffer.isBuffer(cmd) || cmd.length < 1 || cmd.length > 16) throw new TypeError('cmd must be a Buffer with length between 1 and 16')
+    if (!Buffer.isBuffer(resp) || resp.length > 255) throw new TypeError('resp must be a Buffer with length at most 255')
+    const cmdId = Cmd.HF14A_4_STATIC_RESP // cmd = 6003
+    const readResp = await this.#createReadRespFn({ cmd: cmdId })
+    await this.#sendCmd({ cmd: cmdId, data: Buffer.pack(`!${cmd.length + 1}pH${resp.length}s`, cmd, resp.length, resp) })
+    await readResp()
+  }
+
+  /**
+   * Clear all Static Responses of the actived ISO14443-4 slot.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   await ultra.cmdHf14a4ClearStaticResponses()
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4ClearStaticResponses (): Promise<void> {
+    const cmd = Cmd.HF14A_4_STATIC_RESP // cmd = 6003
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: Buffer.of(0) })
+    await readResp()
+  }
+
+  /**
+   * Poll an APDU from the reader that has no matching Static Response. The reader waits until {@link ChameleonUltra.cmdHf14a4ApduSend} is called.
+   * @returns The received APDU, or `null` if no APDU is pending.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const apdu = await ultra.cmdHf14a4ApduRecv()
+   *   console.log(apdu?.toString('hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4ApduRecv (): Promise<Buffer | null> {
+    try {
+      const cmd = Cmd.HF14A_4_APDU_RECV // cmd = 6000
+      const readResp = await this.#createReadRespFn({ cmd })
+      await this.#sendCmd({ cmd })
+      return (await readResp()).data
+    } catch (err) {
+      if (err.status === UltraResCode.HF_TAG_NOT_FOUND) return null
+      throw err
+    }
+  }
+
+  /**
+   * Send the response of the APDU polled by {@link ChameleonUltra.cmdHf14a4ApduRecv} to the reader.
+   * @param resp - The response, including SW1 SW2, at most `260` bytes.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer } = window.ChameleonUltraJS
+   *   await ultra.cmdHf14a4ApduSend(Buffer.from('6A82', 'hex'))
+   * })(vm.ultra)
+   * ```
+   */
+  async cmdHf14a4ApduSend (resp: Buffer): Promise<void> {
+    if (!Buffer.isBuffer(resp) || resp.length > 260) throw new TypeError('resp must be a Buffer with length at most 260')
+    const cmd = Cmd.HF14A_4_APDU_SEND // cmd = 6001
+    const readResp = await this.#createReadRespFn({ cmd })
+    await this.#sendCmd({ cmd, data: Buffer.pack(`!H${resp.length}s`, resp.length, resp) })
+    await readResp()
+  }
+
+  /**
+   * Load an EMV Dump into a slot for emulation. Responses over the firmware limits are reported instead of failing.
+   * @param slot - The slot to be used.
+   * @param dump - The EMV Dump.
+   * @returns The Static Responses loaded, kept in RAM only, and skipped.
+   * @group Emulator Related
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { EmvDump, Slot } = window.ChameleonUltraJS
+   *   const dump = EmvDump.fromJson(JSON.parse(text))
+   *   const { skipped } = await ultra.emvLoadToSlot(Slot.SLOT_8, dump)
+   *   console.log(skipped.map(item => `${item.label}: ${item.reason}`))
+   * })(vm.ultra)
+   * ```
+   */
+  async emvLoadToSlot (slot: Slot, dump: EmvDump): Promise<EmvLoadToSlotResp> {
+    if (!(dump instanceof EmvDump)) throw new TypeError('dump must be an EmvDump')
+    await this.slotChangeTagTypeAndActive(slot, TagType.HF14A_4)
+    await this.cmdHf14a4SetAntiColl(dump)
+    await this.cmdHf14a4ClearStaticResponses()
+    const res: EmvLoadToSlotResp = { loaded: [], ramOnly: [], skipped: [] }
+    let [flashCnt, ramCnt] = [0, 0]
+    for (const item of dump.toStaticResponses()) {
+      const len = item.resp.length
+      if (len > 255) { res.skipped.push({ ...item, reason: 'tooLong' }); continue }
+      const isRam = len > 253
+      if (isRam ? ramCnt >= 4 : flashCnt >= 12) { res.skipped.push({ ...item, reason: 'full' }); continue }
+      await this.cmdHf14a4AddStaticResponse(item.cmd, item.resp)
+      if (isRam) { ramCnt++; res.ramOnly.push(item) } else flashCnt++
+      res.loaded.push(item)
+    }
+    await this.cmdSlotSaveSettings()
+    return res
   }
 
   /**

@@ -1967,3 +1967,154 @@ test.each([
   const actual = ChameleonUltra.mf1GenMagicBlock0(input)
   expect(actual.toString('hex')).toEqual(expected.toString('hex'))
 })
+
+describe('ChameleonUltra ISO14443-4 and EMV', () => {
+  let ultra: ChameleonUltra
+  let adapter: BufferMockAdapter
+
+  function frame (cmd: number, status: number, dataHex: string = ''): Buffer {
+    const data = Buffer.from(dataHex.replace(/\s+/g, ''), 'hex')
+    const buf = Buffer.pack(`!2sHHHx${data.length}sx`, Buffer.from('11ef', 'hex'), cmd, status, data.length, data)
+    const lrc = (b: Buffer): number => 0x100 - _.sum([...b]) & 0xFF
+    buf[8] = lrc(buf.subarray(2, 8))
+    buf[buf.length - 1] = lrc(buf.subarray(9, -1))
+    return buf
+  }
+
+  function rawReq (dataHex: string): Buffer {
+    const data = Buffer.from(dataHex, 'hex')
+    return frame(2010, 0, Buffer.pack(`!BHH${data.length}s`, 0x6C, 1000, data.length * 8, data).toString('hex'))
+  }
+
+  beforeEach(async () => {
+    ultra = new ChameleonUltra()
+    adapter = new BufferMockAdapter()
+    ultra.readDefaultTimeout = 100 // 100ms
+    await ultra.use(adapter)
+  })
+
+  test('#cmdHf14a4EmvScan()', async () => {
+    // arrange
+    adapter.send.push(frame(1001, 0x68, '01')) // DeviceMode.READER
+    adapter.send.push(frame(6005, 0x00, '04 01020304 0400 20 05 0578807002 01 03 AABBCC 0200 9000'))
+
+    // act
+    const actual = await ultra.cmdHf14a4EmvScan()
+
+    // assert
+    expect(actual.antiColl.uid.toString('hex')).toBe('01020304')
+    expect(actual.antiColl.ats.toString('hex')).toBe('0578807002')
+    expect(actual.pairs).toEqual([{ cmd: Buffer.from('AABBCC', 'hex'), resp: Buffer.from('9000', 'hex') }])
+    expect(adapter.recv).toEqual([
+      frame(1001, 0, '01'),
+      frame(6005, 0),
+    ])
+  })
+
+  test('#cmdHf14a4ApduRecv() returns null if no APDU pending', async () => {
+    // arrange
+    adapter.send.push(frame(6000, 0x01))
+
+    // act
+    const actual = await ultra.cmdHf14a4ApduRecv()
+
+    // assert
+    expect(actual).toBeNull()
+    expect(adapter.recv).toEqual([frame(6000, 0)])
+  })
+
+  test('#cmdHf14a4AddStaticResponse()', async () => {
+    // arrange
+    adapter.send.push(frame(6003, 0x68))
+
+    // act
+    await ultra.cmdHf14a4AddStaticResponse(Buffer.from('80A80000', 'hex'), Buffer.from('77009000', 'hex'))
+
+    // assert
+    expect(adapter.recv).toEqual([frame(6003, 0, '04 80A80000 0004 77009000')])
+  })
+
+  test('#cmdHf14a4SetAntiColl()', async () => {
+    // arrange
+    adapter.send.push(frame(6002, 0x68))
+
+    // act
+    await ultra.cmdHf14a4SetAntiColl({
+      uid: Buffer.from('01020304', 'hex'),
+      atqa: Buffer.from('0400', 'hex'),
+      sak: Buffer.of(0x20),
+      ats: Buffer.from('0578807002', 'hex'),
+    })
+
+    // assert
+    expect(adapter.recv).toEqual([frame(6002, 0, '04 01020304 0400 20 05 0578807002')])
+  })
+
+  test('#hf14a4Apdu() handles WTX and PICC chaining', async () => {
+    // arrange
+    adapter.send.push(frame(1001, 0x68, '01')) // DeviceMode.READER
+    adapter.send.push(frame(2016, 0x00, '04 01020304 0400 20 05 0578807002'))
+    adapter.send.push(frame(2010, 0x00, 'F201')) // S(WTX)
+    adapter.send.push(frame(2010, 0x00, '12AABB')) // I-block, block 0, chaining
+    adapter.send.push(frame(2010, 0x00, '039000')) // I-block, block 1
+
+    // act
+    await ultra.cmdHf14aScanKeep()
+    const actual = await ultra.hf14a4Apdu(Buffer.from('00B2010C00', 'hex'))
+
+    // assert
+    expect(actual.toString('hex')).toBe('aabb9000')
+    expect(adapter.recv).toEqual([
+      frame(1001, 0, '01'),
+      frame(2016, 0),
+      rawReq('0200B2010C00'),
+      rawReq('F201'),
+      rawReq('A3'),
+    ])
+  })
+
+  test('#hf14a4Apdu() uses FSCI without TA1', async () => {
+    // arrange
+    adapter.send.push(frame(1001, 0x68, '01')) // DeviceMode.READER
+    adapter.send.push(frame(2016, 0x00, '04 01020304 0400 20 02 0200')) // T0 = 00, FSC = 16
+    adapter.send.push(frame(2010, 0x00, 'A2')) // R(ACK), block 0
+    adapter.send.push(frame(2010, 0x00, '039000')) // I-block, block 1
+
+    // act
+    await ultra.cmdHf14aScanKeep()
+    const actual = await ultra.hf14a4Apdu(Buffer.from('00A404000E325041592E5359532E444446303100', 'hex'))
+
+    // assert
+    expect(actual.toString('hex')).toBe('9000')
+    expect(adapter.recv).toEqual([
+      frame(1001, 0, '01'),
+      frame(2016, 0),
+      rawReq('1200A404000E325041592E535953'),
+      rawReq('032E444446303100'),
+    ])
+  })
+
+  test('#emvScanByHost() sends GET RESPONSE on 61xx', async () => {
+    // arrange
+    adapter.send.push(frame(1001, 0x68, '01')) // DeviceMode.READER
+    adapter.send.push(frame(2016, 0x00, '04 01020304 0400 20 05 0578807002'))
+    adapter.send.push(frame(2010, 0x00, '02 6F20840E325041592E5359532E4444463031 6110'))
+    adapter.send.push(frame(2010, 0x00, '03 A50EBF0C0B61094F07A0000000031010 9000'))
+    adapter.send.push(frame(2010, 0x00, '02 6A82'))
+    adapter.send.push(frame(2010, 0x00)) // RF field off
+
+    // act
+    await ultra.emvScanByHost()
+
+    // assert
+    expect(adapter.recv.slice(2, 5)).toEqual([
+      rawReq('0200A404000E325041592E5359532E444446303100'),
+      rawReq('0300C0000010'),
+      rawReq('0200A4040007A000000003101000'),
+    ])
+  })
+
+  test('#hf14a4Apdu() requires cmdHf14aScanKeep()', async () => {
+    await expect(ultra.hf14a4Apdu(Buffer.from('00', 'hex'))).rejects.toThrow('cmdHf14aScanKeep')
+  })
+})

@@ -56,6 +56,59 @@ export type DfuImageType = 'application' | 'softdevice' | 'bootloader' | 'softde
 export type DfuManifest = Record<DfuImageType, { bin_file: string, dat_file: string }>
 
 /** @inline @expand */
+export interface EmvApduPair {
+  /** The command APDU. */
+  cmd: Buffer
+  /** The response APDU, including SW1 SW2. */
+  resp: Buffer
+}
+
+/** @inline @expand */
+export interface EmvDumpSummary {
+  /** AID in hex. */
+  aid: string
+  /** Application Preferred Name `9F12` or Application Label `50`. */
+  label: string | null
+  /** Primary Account Number from `5A` or Track 2 `57`. */
+  pan: string | null
+  /** Expiry date as `YYYY-MM`. */
+  expiry: string | null
+  /** Cardholder Name `5F20`. */
+  cardholderName: string | null
+}
+
+/** @inline @expand */
+export interface EmvDumpToJsonOpts {
+  extract?: boolean
+}
+
+/** @inline @expand */
+export interface EmvLoadToSlotResp {
+  /** Static Responses written to the slot. */
+  loaded: EmvStaticResponse[]
+  /** Loaded Static Responses of 254 or 255 bytes, kept in RAM only and lost after reboot. */
+  ramOnly: EmvStaticResponse[]
+  /** Static Responses not written: `full` when the slot has no room left, `tooLong` when the response exceeds 255 bytes and would be truncated by firmware. */
+  skipped: Array<EmvStaticResponse & { reason: 'full' | 'tooLong' }>
+}
+
+/** @inline @expand */
+export interface EmvStaticResponse {
+  /** A human-readable label, e.g. `GPO`. */
+  label: string
+  /** The command prefix to match, at most 16 bytes. */
+  cmd: Buffer
+  /** The response, including SW1 SW2. */
+  resp: Buffer
+}
+
+/** @inline @expand */
+export type EmvTagFormat = 'generic' | 'bitmask' | 'dol' | 'cvmList' | 'afl' | 'string' | 'numeric' | 'yymmdd' | 'cvr' | 'cid'
+
+/** Terminal Data keyed by tag hex, e.g. `{ '9F66': Buffer.from('26000000', 'hex') }`. @inline @expand */
+export type EmvTerminalData = Record<string, Buffer>
+
+/** @inline @expand */
 export interface EnumLike {
   [k: string]: string | number
   [nu: number]: string
