@@ -41,3 +41,21 @@ _Avoid_: id, raw
 **ioProx Fields**:
 The version, facility code and card number of an ioProx tag; together they determine a canonical Raw Frame, which may differ bit-for-bit from the Raw Frame read off a real card.
 _Avoid_: Params, card number (when meaning all three)
+
+### EMV
+
+**EMV Dump**:
+The saved result of reading an EMV contactless card, in the Proxmark3 `emv scan` JSON layout: card identity (UID, ATQA, SAK, ATS) plus the PPSE, application FCI, GPO and record TLVs. The source of truth for both display and emulation.
+_Avoid_: Card dump, scan result, EMV JSON
+
+**Application**:
+One payment application on an EMV card, identified by its AID and listed in the card's PPSE; a card may carry several. An EMV Dump holds exactly one Application, so reading every Application yields one EMV Dump each.
+_Avoid_: App, kernel
+
+**Terminal Data**:
+The values a reader supplies when the card's PDOL asks for them (TTQ, country code, currency, amount, date, unpredictable number) to get a GPO response.
+_Avoid_: PDOL data, terminal params
+
+**Static Response**:
+A command-prefix-to-response pair loaded into an ISO14443-4 emulation slot; the device answers any matching APDU on its own, without the host. Built from an EMV Dump for emulation.
+_Avoid_: APDU pair, canned response

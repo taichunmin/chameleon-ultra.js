@@ -4,6 +4,7 @@ export const version = process.env.VERSION ?? 'unknown'
 export { Buffer } from '@taichunmin/buffer'
 export { ChameleonUltra } from './ChameleonUltra'
 export { LfHidProx, LfIoProx, LfJablotron } from './decoder'
+export { EMV_PPSE_NAME, EmvDump, type EmvRecord, EmvTags, EmvTlv, emvBuildDolData, emvDefaultTerminalData, emvParseDol, emvReadApplications } from './Emv'
 export {
   AnimationMode,
   BatteryCondition,

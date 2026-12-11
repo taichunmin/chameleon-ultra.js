@@ -99,6 +99,7 @@ export enum Cmd {
   MF1_HARDNESTED_ACQUIRE = 2013,
   MF1_ENC_NESTED_ACQUIRE = 2014,
   MF1_CHECK_KEYS_ON_BLOCK = 2015,
+  HF14A_SCAN_KEEP = 2016,
   HF14A_GET_CONFIG = 2200,
   HF14A_SET_CONFIG = 2201,
 
@@ -179,6 +180,13 @@ export enum Cmd {
   JABLOTRON_GET_EMU_ID = 5011,
   IDTECK_SET_EMU_ID = 5012,
   IDTECK_GET_EMU_ID = 5013,
+
+  HF14A_4_APDU_RECV = 6000,
+  HF14A_4_APDU_SEND = 6001,
+  HF14A_4_SET_ANTI_COLL = 6002,
+  HF14A_4_STATIC_RESP = 6003,
+  HF14A_4_READER_APDU = 6004,
+  HF14A_4_EMV_SCAN = 6005,
 }
 
 export enum DarksideStatus {
@@ -557,7 +565,9 @@ export enum TagType {
   // 12xx: MIFARE Plus series
   // 13xx: DESFire series
   // 14xx: ST25TA series
-  // 15xx: HF14A-4 series
+  // 30xx: ISO14443-4 T=CL series
+  /** ISO14443-4 T=CL, emulated by Static Responses or host APDU exchange */
+  HF14A_4 = 3000,
 }
 
 export enum Slot {
@@ -902,7 +912,7 @@ export const NxpTypeBySak = /* @__PURE__ */ new Map([
 
 export const UltraErrMsg = /* @__PURE__ */ new Map([
   [UltraResCode.HF_TAG_OK, 'HF tag operation succeeded'],
-  [UltraResCode.HF_TAG_NOT_FOUND, 'HF tag not found'],
+  [UltraResCode.HF_TAG_NOT_FOUND, 'HF tag not found, place the tag on the front of ChameleonUltra (the side with LEDs)'],
   [UltraResCode.HF_ERR_STAT, 'HF tag status error'],
   [UltraResCode.HF_ERR_CRC, 'HF tag data crc error'],
   [UltraResCode.HF_COLLISION, 'HF tag collision'],
@@ -912,7 +922,7 @@ export const UltraErrMsg = /* @__PURE__ */ new Map([
   [UltraResCode.HF_ERR_ATS, 'HF tag was supposed to send ATS but didn\'t'],
 
   [UltraResCode.LF_TAG_OK, 'LF tag operation succeeded'],
-  [UltraResCode.LF_TAG_NO_FOUND, 'LF tag not found'],
+  [UltraResCode.LF_TAG_NO_FOUND, 'LF tag not found, place the tag on the back of ChameleonUltra (the side with buttons and the chameleon logo)'],
   [UltraResCode.LF_TAG_LOGIN_REQUIRED, 'LF tag login required'],
 
   [UltraResCode.PAR_ERR, 'invalid param'],
