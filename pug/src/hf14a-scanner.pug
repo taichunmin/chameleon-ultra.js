@@ -24,7 +24,7 @@ block content
           span.svgmask.svgmask-chameleon-ultra
           .ls-n2px #{title}
       include /include/bootstrap5-adapter-content
-      .row.g-2.ls-n1px.mb-3
+      .row.g-2.ls-n1px.mb-2
         .col
           button.btn.w-100.btn-outline-danger.icon-link.justify-content-center.ls-n1px(type="button", @click="btnClear")
             span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/restore.svg)")
@@ -36,6 +36,7 @@ block content
           button.btn.w-100.btn-outline-warning.icon-link.justify-content-center.ls-n1px(v-else, type="button", @click="btnScanStop")
             span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/stop.svg)")
             | Stop Scan
+      p.fs-14px.text-body-secondary.mb-3 Place the tag on the front (LED side).
       .table-responsive.fw-light.ls-n1px.text-nowrap(style="font-size: .85rem")
         table.table.table-striped.table-bordered.table-sm.text-center
           caption.text-end: small Click cell to copy value.

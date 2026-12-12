@@ -17,7 +17,7 @@ import {
   type MfuEmuWriteMode,
   type TagType,
 } from './enums'
-import { type Em4x05Tag, type HidProxTag, type IdteckTag, type IoProxTag, type JablotronTag, type Mf1AcquireStaticEncryptedNestedRes, type OptionalHidProxTag, type PacTag, type PyramidTag } from './types'
+import { type EmvApduPair, type Em4x05Tag, type HidProxTag, type IdteckTag, type IoProxTag, type JablotronTag, type Mf1AcquireStaticEncryptedNestedRes, type OptionalHidProxTag, type PacTag, type PyramidTag } from './types'
 
 function bufUnpackToClass <T> (buf: Buffer, format: string, Type: Class<T>): T {
   return new Type(...buf.unpack<ConstructorParameters<typeof Type>>(format))
@@ -154,6 +154,30 @@ export class Hf14aAntiColl {
       tags.push(tag)
     }
     return tags
+  }
+}
+
+export class Hf14a4EmvScan {
+  antiColl: Hf14aAntiColl
+  pairs: EmvApduPair[]
+
+  constructor (antiColl: Hf14aAntiColl, pairs: EmvApduPair[]) {
+    ;[this.antiColl, this.pairs] = [antiColl, pairs]
+  }
+
+  static fromBuffer (buf: Buffer): Hf14a4EmvScan {
+    // antiColl|cnt[1]|(cmdLen[1]|cmd[cmdLen]|respLen[2 LE]|resp[respLen])*cnt
+    const antiColl = Hf14aAntiColl.fromBuffer(buf)
+    let offset = antiColl.uid.length + antiColl.ats.length + 5
+    const pairs: EmvApduPair[] = []
+    for (let i = buf[offset++] ?? 0; i > 0; i--) {
+      const cmdLen = buf[offset++]
+      const cmd = buf.subarray(offset, offset += cmdLen)
+      const respLen = buf.readUInt16LE(offset)
+      offset += 2
+      pairs.push({ cmd, resp: buf.subarray(offset, offset += respLen) })
+    }
+    return new Hf14a4EmvScan(antiColl, pairs)
   }
 }
 
