@@ -1,3 +1,4 @@
+import { Buffer } from '@taichunmin/buffer'
 import { describe, expect, test } from 'vitest'
 import * as sut from './helper'
 
@@ -354,4 +355,73 @@ describe('versionCompare', () => {
       expect(err.message).toMatch(/invalid version/)
     }
   })
+})
+
+describe('applyMixins', () => {
+  test('should copy methods and accessors but not constructor', () => {
+    class Target {}
+    class Mixin {
+      foo (): string { return 'foo' }
+      get bar (): number { return 1 }
+    }
+    sut.applyMixins(Target, [Mixin])
+    const actual = new Target() as Target & Mixin
+    expect(actual.foo()).toBe('foo')
+    expect(actual.bar).toBe(1)
+    expect(Object.getOwnPropertyDescriptor(Target.prototype, 'bar')?.get).toBeTypeOf('function')
+    expect(Target.prototype.constructor).toBe(Target)
+  })
+})
+
+test('bufUnpackToClass', () => {
+  class Pair {
+    constructor (readonly a: number, readonly b: number) {}
+  }
+  const actual = sut.bufUnpackToClass(Buffer.from('0102', 'hex'), '!BB', Pair)
+  expect(actual).toBeInstanceOf(Pair)
+  expect(actual).toMatchObject({ a: 1, b: 2 })
+})
+
+describe('bufIsLenOrFail', () => {
+  test.each([
+    { buf: Buffer.alloc(4), len: 4 },
+    { buf: Buffer.alloc(7), len: [4, 7] },
+  ])('should pass for Buffer($buf.length) with len $len', ({ buf, len }) => {
+    expect(() => { sut.bufIsLenOrFail(buf, len, 'uid') }).not.toThrow()
+  })
+
+  test.each([
+    { buf: Buffer.alloc(3), len: 4, msg: 'uid must be a Buffer with length of 4.' },
+    { buf: Buffer.alloc(5), len: [4, 7], msg: 'uid must be a Buffer with length of 4 or 7.' },
+    { buf: 'not a buffer' as any, len: 4, msg: 'uid must be a Buffer with length of 4.' },
+  ])('should throw "$msg"', ({ buf, len, msg }) => {
+    expect(() => { sut.bufIsLenOrFail(buf, len, 'uid') }).toThrow(new TypeError(msg))
+  })
+})
+
+describe('readByteAtBit / writeByteAtBit', () => {
+  test.each([
+    { hex: 'abcd', bitOffset: 0, expected: 0xAB },
+    { hex: 'abcd', bitOffset: 4, expected: 0xBC },
+    { hex: 'abcd00', bitOffset: 8, expected: 0xCD },
+    { hex: 'abcd', bitOffset: 3, expected: 0x5E },
+  ])('readByteAtBit($hex, $bitOffset) = $expected', ({ hex, bitOffset, expected }) => {
+    expect(sut.readByteAtBit(Buffer.from(hex, 'hex'), bitOffset)).toBe(expected)
+  })
+
+  test.each([
+    { hex: '0000', bitOffset: 0, val: 0xFF, expected: 'ff00' },
+    { hex: '0000', bitOffset: 4, val: 0xFF, expected: '0ff0' },
+    { hex: 'ffff', bitOffset: 3, val: 0x00, expected: 'e01f' },
+    { hex: '000000', bitOffset: 8, val: 0x1AB, expected: '00ab00' },
+  ])('writeByteAtBit($hex, $bitOffset, $val) = $expected', ({ hex, bitOffset, val, expected }) => {
+    const buf = Buffer.from(hex, 'hex')
+    sut.writeByteAtBit(buf, bitOffset, val)
+    expect(buf.toString('hex')).toBe(expected)
+    expect(sut.readByteAtBit(buf, bitOffset)).toBe(val & 0xFF)
+  })
+})
+
+test('toUpperHex', () => {
+  expect(sut.toUpperHex(Buffer.from('0aBc', 'hex'))).toBe('0ABC')
 })
