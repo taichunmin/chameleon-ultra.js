@@ -5,12 +5,12 @@ paths:
 
 # build-utils/ — Build & docs-site scripts
 
-One-off Node scripts (run via `tsx`) that post-process build output; not part of the library's runtime code. Each script resolves paths relative to its own `__dirname` (via `fileURLToPath(import.meta.url)`), not the repo root or `process.cwd()`.
+Build tooling, not library runtime code. Paths resolve relative to each file, not `process.cwd()`. See `package.json` scripts for how each is run.
 
-- `typedoc.ts` (`yarn build:sitemap`, runs before `sitemap.ts` in that script — not part of `build:docs`, which is just `typedoc` with no post-pass) — three passes over `dist/**/*.html`: (1) substitutes the literal `package.json` version into the rendered `dist/variables/index.version.html` page (typedoc renders the `VERSION_SUPPORTED`-adjacent `version` export's source `...` placeholder, not the real value, since it's set via `process.env.VERSION` at tsdown build time); (2) injects a shared `og:image`/`og:image:width`/`og:image:height` `<meta>` block into any page missing one; (3) injects the Context7 chat widget `<script>` tag into any page missing it. `build:sitemap` runs last in the top-level `build` script (after both `build:docs` and `build:pug`), so (2)/(3) see every page — in practice they only add anything to typedoc's own pages, since every `pug/` demo page already sets its own `og:image` via `bootstrap5.pug`'s `ogImage` local (see `.claude/rules/demo-pages.md`).
-- `sitemap.ts` (part of `yarn build:sitemap`, after `typedoc.ts`) — globs all `dist/**/*.html` (typedoc pages + `pug/` demo pages together) and writes `dist/sitemap.xml` + chunked `dist/sitemap_N.xml` (1000 URLs/chunk) via `pug/dotenv.ts#getSiteurl()`.
-- `yarn dev:sitemap` — nodemon on `dist/**/*.{html,txt}`, re-runs `yarn build:sitemap` 2s after the last change; `dev:docs`/`dev:pug` no longer run it themselves. Its own writes trigger one more run, so `typedoc.ts` must skip writing unchanged files or it loops forever.
-- `https.ts` (`yarn dev:https`) — local HTTPS dev server for `dist/` (via `serve-static` + `finalhandler`), with a `livereload` server attached so the docs/demo pages auto-refresh on file change. Requires certs from `yarn mkcert` first (reads `../mkcert/{cert,key}.pem`; throws with a reminder if missing). Also watches `./pug` and logs the URL of any changed `pug/src/*.pug` page — it does not rebuild the page itself, that's `yarn dev:pug`'s job (a separate nodemon watcher); this script only refreshes the browser once `yarn dev:pug` has rewritten the corresponding `dist/*.html`.
-- `typedoc-custom.css` — extra stylesheet loaded via `customCss` in `../typedoc.json`, layered on top of the default typedoc-plugin-markdown/theme output.
+- `sitemap.ts` — writes `dist/sitemap*.xml` from every `dist/**/*.html`.
+- `https.ts` — local HTTPS dev server with livereload; needs `yarn mkcert` first.
+- `typedoc-plugin.mjs` — our typedoc plugin; read the code for what it does. It only touches typedoc output, so changes meant for the demo pages too also go in `pug/include/bootstrap5.pug`. It can't import `pug/dotenv.ts`, so keep its default `BASEURL` in sync.
+- `dev:sitemap` watches `dist/**/*.html` only: the plugin rewrites `llms.txt` on every docs build, and `build:sitemap` must never write a watched file, or it loops.
+- `typedoc-custom.css` — extra docs stylesheet.
 
-None of these scripts have their own tests; verify changes by running the corresponding `yarn build:*` script and checking `dist/` output.
+No tests; verify with the matching `yarn build:*` and check `dist/`.

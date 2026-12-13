@@ -15,7 +15,11 @@ yarn build:js   # tsdown only, fastest bundle check
 yarn dev        # watch everything + https dev server
 ```
 
-Single test: `yarn vitest run src/ChameleonUltra.test.ts -t "cmdBleGetAddress"` (no 180s timeout this way).
+Single test: `yarn test run src/mixin/Device.test.ts -t "cmdBleGetAddress"` (runs once, keeps the 180s timeout; no `--` needed).
+
+`yarn build:docs` needs `dist/` first (examples in `src/example` import `chameleon-ultra.js/plugin/*`); run `yarn build:js` before it on a fresh checkout.
+
+Device test: `yarn build:js`, then a Node script importing `dist/index.mjs` + `dist/plugin/SerialPortAdapter.mjs` (auto-detects the device).
 
 CI (`.github/workflows/ci.yml`) runs lint, test:ci, build, packed-tarball checks; on `master` it also deploys docs and publishes to npm.
 

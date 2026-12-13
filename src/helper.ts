@@ -1,4 +1,6 @@
+import { Buffer } from '@taichunmin/buffer'
 import * as _ from 'lodash-es'
+import { type Class } from 'type-fest'
 
 /** @inline */
 export type MiddlewareComposeFn = (ctx: Record<string, any>, next: () => Promise<unknown>) => Promise<unknown>
@@ -61,4 +63,41 @@ export function versionCompare (str1: string, str2: string): number {
     if (tmp[0][i] < tmp[1][i]) return -1
   }
   return 0
+}
+
+/** Copies the instance members of `mixins` onto `target.prototype`, keeping their property descriptors. */
+export function applyMixins (target: abstract new (...args: any[]) => any, mixins: Array<abstract new (...args: any[]) => any>): void {
+  for (const mixin of mixins) {
+    for (const key of Object.getOwnPropertyNames(mixin.prototype)) {
+      if (key === 'constructor') continue
+      Object.defineProperty(target.prototype, key, Object.getOwnPropertyDescriptor(mixin.prototype, key) as PropertyDescriptor)
+    }
+  }
+}
+
+export function bufUnpackToClass <T> (buf: Buffer, format: string, Type: Class<T>): T {
+  return new Type(...buf.unpack<ConstructorParameters<typeof Type>>(format))
+}
+
+export function bufIsLenOrFail (buf: Buffer, len: number | number[], name: string): void {
+  if (!_.isArray(len)) {
+    if (Buffer.isBuffer(buf) && buf.length === len) return
+    throw new TypeError(`${name} must be a Buffer with length of ${len}.`)
+  } else {
+    if (Buffer.isBuffer(buf) && _.includes(len, buf.length)) return
+    throw new TypeError(`${name} must be a Buffer with length of ${_.join(len, ' or ')}.`)
+  }
+}
+
+export function readByteAtBit (buf: Buffer, bitOffset: number): number {
+  return (buf.readUInt16BE(bitOffset >>> 3) >>> (8 - (bitOffset & 7))) & 0xFF
+}
+
+export function writeByteAtBit (buf: Buffer, bitOffset: number, val: number): void {
+  const [offset, shift] = [bitOffset >>> 3, 8 - (bitOffset & 7)]
+  buf.writeUInt16BE((buf.readUInt16BE(offset) & ~(0xFF << shift)) | ((val & 0xFF) << shift), offset)
+}
+
+export function toUpperHex (buf: Buffer): string {
+  return _.toUpper(buf.toString('hex'))
 }
