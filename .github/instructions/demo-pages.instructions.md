@@ -7,7 +7,8 @@ excludeAgent: "cloud-agent"
 
 Each `pug/src/*.pug` is a Vue 3 + Bootstrap 5 page over native ESM (no bundler) that extends `/include/bootstrap5`.
 
-- Flag `data-bs-toggle` added to a page in `pug/src/`: Bootstrap loads twice there. Use the `bootstrap` package's `Modal` class driven from Vue state. The shared navbar include keeps its `data-bs-toggle`.
+- Flag `data-bs-toggle` added to a page in `pug/src/`: use the `bootstrap` package's `Modal` class driven from Vue state. The shared navbar include keeps its `data-bs-toggle`.
+- The layout imports `bootstrap` once as an ES module; flag a page that also loads `bootstrap.bundle` (two copies double-fire data-api handlers).
 - Asset URLs must be prefixed with `baseurl`; flag hardcoded `/`-rooted paths (the site lives under a subpath).
 - The template only sees what `setup()` returns: flag template references to module-level values not returned, and any use of `_` (lodash) in a template (Vue reserves it).
 - Keep `ChameleonUltra` and adapter instances out of `reactive()`/`ref()` (Vue would wrap them in a Proxy). Prefer a module-level `const`, or `markRaw()`.

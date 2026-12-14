@@ -139,7 +139,6 @@ html(lang="zh-Hant")
     include ./context7-ask
     include ./livereload
     block content
-    script(crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/bootstrap@5.3/dist/js/bootstrap.bundle.min.js")
     script(crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js")
     script(crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/prismjs@1/components/prism-core.min.js")
     script(crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/prismjs@1/plugins/autoloader/prism-autoloader.min.js")
@@ -148,5 +147,8 @@ html(lang="zh-Hant")
     script(crossorigin="anonymous", src="https://cdn.jsdelivr.net/npm/flexsearch@0.7/dist/flexsearch.bundle.min.js")
     script(crossorigin="anonymous", src="https://cdn.jsdelivr.net/npm/qs@6/dist/qs.min.js")
     script(type="importmap") !{JSON.stringify({ imports: importmap }, null, 2)}
+    //- Bootstrap data-api, imported once site-wide; pages' own imports share this module
+    script(type="module").
+      import 'bootstrap'
     block script
     script(src="https://context7.com/widget.js" data-library="/llmstxt/taichunmin_idv_tw_chameleon-ultra_js_llms_txt")

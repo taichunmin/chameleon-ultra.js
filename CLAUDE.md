@@ -21,6 +21,8 @@ Single test: `yarn test run src/mixin/Device.test.ts -t "cmdBleGetAddress"` (run
 
 Device test: `yarn build:js`, then a Node script importing `dist/index.mjs` + `dist/plugin/SerialPortAdapter.mjs` (auto-detects the device).
 
+MIFARE Ultralight / NTAG device test with two devices, one emulating on an empty slot: `yarn tsx src/device-test/mfu.ts` (`--help` for options). It restores the slot afterwards; KNOWN lines are firmware limitations, not failures. With a Proxmark3 (Iceman) as the reader instead: `yarn tsx src/device-test/mfu-pm3.ts`.
+
 CI (`.github/workflows/ci.yml`) runs lint, test:ci, build, packed-tarball checks; on `master` it also deploys docs and publishes to npm.
 
 ## Rules
@@ -43,6 +45,13 @@ When implementing an SDK or demo-page feature, cross-check **all** of these exte
 - [chameleon-cli.md](.claude/rules/chameleon-cli.md) — official Python CLI
 - [chameleon-docs.md](.claude/rules/chameleon-docs.md) — ChameleonUltraDocs `protocol.md`
 - [chameleon-gui.md](.claude/rules/chameleon-gui.md) — third-party Flutter GUI, UX reference
+
+Also, for tag behaviour and dump-file interop (never authoritative about our device):
+
+- [proxmark3.md](.claude/rules/proxmark3.md) — Proxmark3 (Iceman fork)
+- [flipper-zero.md](.claude/rules/flipper-zero.md) — Flipper Zero firmware
+
+Firmware versions and files: [firmware-releases.md](.claude/rules/firmware-releases.md).
 
 ## Conventions
 

@@ -318,13 +318,22 @@ export class Hf14aMixin {
   }
 
   /**
-   * Get hf14a settings for scanning tags.
+   * Get how the reader handles the four parts of ISO14443-A anti-collision a tag can get wrong: the check byte (BCC), cascade level 2, cascade level 3 and RATS.
+   *
+   * Each is `STANDARD` on a device that has not been told otherwise, which is the behaviour every reader command already assumes:
+   *
+   * - `bcc` — {@link Hf14aBccMode.STANDARD | `STANDARD`} refuses a tag whose check byte does not match the UID beside it, with {@link UltraResCode.HF_ERR_BCC | `HF_ERR_BCC`}; {@link Hf14aBccMode.UID_CALC | `UID_CALC`} selects it with the check byte computed from that UID; {@link Hf14aBccMode.BLOCK0 | `BLOCK0`} selects it with the check byte the tag itself answered. The last is what a UID write needs, since a tag whose UID has been half-written answers a check byte that no longer matches it.
+   * - `cl2` / `cl3` — {@link Hf14aCascadeLevelMode.STANDARD | `STANDARD`} goes to the next cascade level only when the SAK says the UID is incomplete; `FORCE` always goes, `SKIP` never does.
+   * - `rats` — {@link Hf14aRatsMode.STANDARD | `STANDARD`} sends RATS only when the SAK claims ISO14443-4; `FORCE` always sends it, `SKIP` never does.
+   *
+   * This is device state that outlives the call and is shared by every reader command, {@link ChameleonUltra.cmdHf14aScan | `cmdHf14aScan()`} and {@link ChameleonUltra.cmdHf14aRaw | `cmdHf14aRaw()`} included — so whatever changes it should put back what it found, which is what {@link ChameleonUltra.hf14aWithSettings | `hf14aWithSettings()`} is for. It does **not** survive a device restart: the firmware keeps it in RAM and {@link ChameleonUltra.cmdSaveSettings | `cmdSaveSettings()`} does not write it, so a power cycle returns all four to `STANDARD`.
    * @returns
-   * - `bcc`: The BCC mode.
-   * - `cl2`: The cascade level 2 mode.
-   * - `cl3`: The cascade level 3 mode.
-   * - `rats`: The RATS mode.
+   * - `bcc`: What the reader does with a check byte that does not match the UID.
+   * - `cl2`: Whether the reader runs cascade level 2.
+   * - `cl3`: Whether the reader runs cascade level 3.
+   * - `rats`: Whether the reader sends RATS.
    * @group HF 14a
+   * @see [Data payloads | ChameleonUltraDocs](https://github.com/RfidResearchGroup/ChameleonUltraDocs/blob/main/protocol.md#data-payloads) for the frame this command travels in, and the official CLI's `hf 14a config`, which is the same four fields on a command line.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -350,13 +359,16 @@ export class Hf14aMixin {
   }
 
   /**
-   * Set hf14a settings for scanning tags.
+   * Set how the reader handles the four parts of ISO14443-A anti-collision a tag can get wrong. All four are given at once; {@link ChameleonUltra.cmdHf14aGetSettings | `cmdHf14aGetSettings()`} says what each value means, and {@link ChameleonUltra.hf14aSettings | `hf14aSettings()`} changes one of them without naming the other three.
+   *
+   * What is set here outlives the call and is shared by every reader command, so anything that relaxes a check for one operation is expected to put back what it found afterwards — {@link ChameleonUltra.hf14aWithSettings | `hf14aWithSettings()`} does that, including when the operation between the two throws. It is RAM only: a device restart returns all four to `STANDARD` and {@link ChameleonUltra.cmdSaveSettings | `cmdSaveSettings()`} will not keep it.
    * @param opts - The settings to be set.
-   * @param opts.bcc - The BCC mode.
-   * @param opts.cl2 - The cascade level 2 mode.
-   * @param opts.cl3 - The cascade level 3 mode.
-   * @param opts.rats - The RATS mode.
+   * @param opts.bcc - What the reader does with a check byte that does not match the UID.
+   * @param opts.cl2 - Whether the reader runs cascade level 2.
+   * @param opts.cl3 - Whether the reader runs cascade level 3.
+   * @param opts.rats - Whether the reader sends RATS.
    * @group HF 14a
+   * @see [Data payloads | ChameleonUltraDocs](https://github.com/RfidResearchGroup/ChameleonUltraDocs/blob/main/protocol.md#data-payloads) for the frame this command travels in, and the official CLI's `hf 14a config`, which is the same four fields on a command line.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -391,17 +403,15 @@ export class Hf14aMixin {
   }
 
   /**
-   * Set/Get hf14a settings for scanning tags.
-   * @param opts - The settings to be set.
-   * @param opts.bcc - The BCC mode.
-   * @param opts.cl2 - The cascade level 2 mode.
-   * @param opts.cl3 - The cascade level 3 mode.
-   * @param opts.rats - The RATS mode.
-   * @returns
-   * - `bcc`: The BCC mode.
-   * - `cl2`: The cascade level 2 mode.
-   * - `cl3`: The cascade level 3 mode.
-   * - `rats`: The RATS mode.
+   * Change some of the reader's anti-collision overrides and read back all four, leaving the fields that were not named as they were. {@link ChameleonUltra.cmdHf14aGetSettings | `cmdHf14aGetSettings()`} says what each value means.
+   *
+   * The change outlives the call, so this is for setting the reader up, not for borrowing it: an operation that needs a check relaxed only while it runs wants {@link ChameleonUltra.hf14aWithSettings | `hf14aWithSettings()`}, which puts back what it found.
+   * @param opts - The settings to be set. Every field is optional and an empty object only reads.
+   * @param opts.bcc - What the reader does with a check byte that does not match the UID.
+   * @param opts.cl2 - Whether the reader runs cascade level 2.
+   * @param opts.cl3 - Whether the reader runs cascade level 3.
+   * @param opts.rats - Whether the reader sends RATS.
+   * @returns All four settings as they now read on the device.
    * @group HF 14a
    * @example
    * ```js
@@ -420,11 +430,65 @@ export class Hf14aMixin {
     rats?: Hf14aRatsMode
   }): Promise<Awaited<ReturnType<this['cmdHf14aGetSettings']>>> {
     if (!_.isEmpty(opts)) {
-      const old = await this.cmdHf14aGetSettings()
+      // spread the decoded instance so `isEqual` compares plain fields
+      const old = { ...await this.cmdHf14aGetSettings() }
       const new1 = { ...old, ...opts }
       if (!_.isEqual(old, new1)) await this.cmdHf14aSetSettings(new1)
     }
     return await this.cmdHf14aGetSettings() as any
+  }
+
+  /**
+   * Run `fn` with some of the reader's anti-collision overrides changed, and put back what was there when it is over — including when `fn` throws. {@link ChameleonUltra.cmdHf14aGetSettings | `cmdHf14aGetSettings()`} says what each value means.
+   *
+   * These overrides are device state shared by every reader command, so relaxing one is a loan rather than a setting: what the device was told stays told until something tells it otherwise, and a page that left {@link Hf14aBccMode.BLOCK0 | `BLOCK0`} behind would go on selecting tags whose check byte is wrong long after the write that needed it. All four are put back as they were read, so a change `fn` made to them for itself does not outlive it either; when what was asked for is already what the device reads, nothing is set at all and nothing is put back.
+   *
+   * The one operation that cannot do without it is a **UID write**. Changing a 7 bytes UID means writing pages `00`, `01` and `02` — the UID's own bytes, then the second check byte that comes after them — and each page is a command of its own that selects the tag afresh. Between page `01` and page `02` the tag answers cascade level 2 with a UID its check byte no longer matches, which a `STANDARD` reader refuses with {@link UltraResCode.HF_ERR_BCC | `HF_ERR_BCC`}, so page `02` never lands and the UID is left in a state nothing can select — the fix included. Wrapping the write in `BLOCK0` is what proxmark3's `hf mfu setuid` does for the same reason.
+   * @param opts - The settings to be set while `fn` runs. Every field is optional, and an empty object runs `fn` with the reader as it is.
+   * @param opts.bcc - What the reader does with a check byte that does not match the UID.
+   * @param opts.cl2 - Whether the reader runs cascade level 2.
+   * @param opts.cl3 - Whether the reader runs cascade level 3.
+   * @param opts.rats - Whether the reader sends RATS.
+   * @param fn - The operation to run. Its resolved value is this method's.
+   * @returns Whatever `fn` resolved to.
+   * @throws Whatever `fn` throws. A failure to put the settings back is thrown only when `fn` itself succeeded; when both fail, `fn`'s error is thrown and the restore's is emitted as an `'error'` event, since the first failure is the one worth reading.
+   * @group HF 14a
+   * @example
+   * ```js
+   * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
+   * await (async ultra => {
+   *   const { Buffer, ChameleonUltra, Hf14aBccMode } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
+   *   // pages 00 to 02 of a factory-fresh tag carrying this UID, both check bytes recomputed; to keep the tag's own
+   *   // lock bytes instead, plan the pages with `ChameleonUltra.mfuDumpToWritePlan()`
+   *   const pages = ChameleonUltra.mfuGenUidPages({ uid: Buffer.from('046895FA5C6480', 'hex') }).chunk(4)
+   *   await ultra.hf14aWithSettings({ bcc: Hf14aBccMode.BLOCK0 }, async () => {
+   *     for (const [page, data] of pages.entries()) await ultra.mfuWritePage({ data, start: page })
+   *   })
+   * })(vm.ultra)
+   * ```
+   */
+  async hf14aWithSettings<T> (this: ChameleonUltra, opts: {
+    bcc?: Hf14aBccMode
+    cl2?: Hf14aCascadeLevelMode
+    cl3?: Hf14aCascadeLevelMode
+    rats?: Hf14aRatsMode
+  }, fn: () => Promise<T>): Promise<T> {
+    if (!_.isFunction(fn)) throw new TypeError('fn should be a function')
+    // the decoder answers a class instance, which lodash calls unequal to a plain object of the same fields
+    const old = { ...await this.cmdHf14aGetSettings() }
+    const new1 = { ...old, ...opts }
+    if (_.isEqual(old, new1)) return await fn() // nothing was changed, so there is nothing to put back
+    await this.cmdHf14aSetSettings(new1)
+    let res: T
+    try {
+      res = await fn()
+    } catch (err) {
+      // restore failure is emitted, never thrown over the original error
+      await this.cmdHf14aSetSettings(old).catch(err1 => { this.$emitErr(err1 as Error) })
+      throw err
+    }
+    await this.cmdHf14aSetSettings(old)
+    return res
   }
 
   /**
