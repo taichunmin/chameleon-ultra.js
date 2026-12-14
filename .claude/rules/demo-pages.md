@@ -12,7 +12,9 @@ Each `pug/src/*.pug` builds (`yarn build:pug`) to one `dist/*.html`: Vue 3 + Boo
 - Set `title`/`description`/`og*`/`ogUrl` in `beforehtml`; the layout renders the meta tags.
 - Device pages include `/include/bootstrap5-adapter-content` and return `ls` and `btnAdapterTips` from `setup()`.
 - The template only sees what `setup()` returns: re-expose module-level tables, and never use `_` (lodash) in templates (Vue reserves it).
-- Use the `bootstrap` package's `Modal` class from Vue, not `data-bs-*` toggles.
+- Use the `bootstrap` package's `Modal` class from Vue, not `data-bs-toggle` (the shared navbar include is the exception).
+- Keep `ChameleonUltra`/adapter instances out of `reactive()`/`ref()` (module-level `const` or `markRaw()`).
+- Pug templates (not scripts) aren't linted: give every `v-for` a `:key`, and never put `v-if` on the same element.
 - Icons: `span.svgmask` with an Iconify `mdi` URL in the `/<set>/<name>.svg` form. Reuse the icon other pages use for the same action.
 - Bootstrap 5 classes only (no `.btn-block`, `.input-group-prepend`, `.custom-*`, `.text-left`, `.pl-*`).
 - Page logic is duplicated per page by design; start a new page from a similar one (`test.pug` is minimal) and add it to `documents/demos.md`.

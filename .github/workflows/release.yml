@@ -26,15 +26,19 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Print all context
-        run: |
-          echo 'env=${{ toJSON(env) }}'
-          echo 'github=${{ toJSON(github) }}'
-          echo 'inputs=${{ toJSON(inputs) }}'
-          echo 'job=${{ toJSON(job) }}'
-          echo 'runner=${{ toJSON(runner) }}'
-          echo 'steps=${{ toJSON(steps) }}'
-          echo 'vars=${{ toJSON(vars) }}'
+      - name: Dump GitHub context
+        env:
+          ACTION_CONTEXT: |
+            {
+              "env": ${{ toJSON(env) }},
+              "github": ${{ toJSON(github) }},
+              "inputs": ${{ toJSON(inputs) }},
+              "job": ${{ toJSON(job) }},
+              "runner": ${{ toJSON(runner) }},
+              "steps": ${{ toJSON(steps) }},
+              "vars": ${{ toJSON(vars) }}
+            }
+        run: echo "$ACTION_CONTEXT" | jq .
       - uses: actions/checkout@v7
       - uses: ncipollo/release-action@v1
         with:

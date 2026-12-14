@@ -13,3 +13,4 @@ paths:
 - **No `#private`**: it can't cross files; use `$xxx` + `@hidden`. Avoid names `use()` gives plugins (`$adapter`, `$debug`).
 - No transport inside: adapters provide `ultra.port` and hook `connect`/`disconnect` via `addHook`.
 - Two framings: `UltraFrame` normally, Nordic DFU `DfuFrame` when `isDfu()`.
+- New exported params/return types: no `any`; use `unknown` or a specific type.

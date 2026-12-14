@@ -13,4 +13,5 @@ TSDoc tags drive the docs site and `llms.txt`; don't strip them. Config: `typedo
 - `@inline @expand` (always paired) on shared types in `src/types.ts` that should show inline.
 - Every public `cmdXxx()` documents `@param`/`@returns`; copy a neighbour for `@example`/`@see` style.
 - `documents/*.md` need frontmatter `title`, `group`, `category`.
+- Renaming or removing a public API: update its examples in `README.md`, `documents/` and `llms-template.md` (keep its `{{...}}` placeholders).
 - TSDoc lint is warn-only; still fix it, it renders wrong otherwise.

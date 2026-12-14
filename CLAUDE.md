@@ -35,6 +35,7 @@ Topic rules in `.claude/rules/` auto-load by path; `usage-rules.md` always loads
 - [static-assets.md](.claude/rules/static-assets.md) (`public/`) — shipped static assets
 - [demo-pages.md](.claude/rules/demo-pages.md) (`pug/`) — browser demo pages
 - [build-utils.md](.claude/rules/build-utils.md) (`build-utils/`) — build post-processing scripts
+- [github.md](.claude/rules/github.md) (`.github/`) — workflows, Copilot review instructions
 
 When implementing an SDK or demo-page feature, cross-check **all** of these external references:
 
@@ -45,8 +46,9 @@ When implementing an SDK or demo-page feature, cross-check **all** of these exte
 
 ## Conventions
 
+- Copilot code review reads `.github/copilot-instructions.md` and `.github/instructions/*.instructions.md` (it can't follow links); keep them and `.claude/rules/` in sync both ways.
 - Plans: also save a copy under `.claude/plan/<topic>/` (e.g. `.claude/plan/github-issue/1.md`).
 - Domain glossary: [.claude/CONTEXT.md](.claude/CONTEXT.md), ADRs also under `.claude/` — never the repo root (typedoc picks it up). Use it wherever a skill says root `CONTEXT.md`.
 - `dist/` is build output; never hand-edit.
 - Entry points: `package.json#exports`, built by `tsdown.config.mts`.
-- ESLint: `eslint-config-love` with some rules relaxed (`eslint.config.mjs`); TSDoc syntax is warn-only; `.pug` is linted too.
+- ESLint: `neostandard` (TS enabled) with some rules tweaked (`eslint.config.mjs`); TSDoc syntax is warn-only; `.pug` is linted too.
