@@ -7,7 +7,7 @@ import {
   test,
 } from 'vitest'
 import { ChameleonUltra } from '../ChameleonUltra'
-import { Mf1PrngType } from '../enums'
+import { Hf14aBccMode, Hf14aCascadeLevelMode, Hf14aRatsMode, Mf1PrngType } from '../enums'
 import BufferMockAdapter from '../plugin/BufferMockAdapter'
 import { testDecodersRejectInput } from '../testHelper'
 import { Hf14aAntiColl } from './Hf14a'
@@ -113,6 +113,123 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
       nxpTypeBySak: 'MIFARE Classic 1K | Plus SE 1K | Plug S 2K | Plus X 2K',
       prngType: Mf1PrngType.WEAK,
     }])
+  })
+  test('#cmdHf14aGetSettings()', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 02010002 fb', 'hex'))
+
+    // act
+    const actual = await ultra.cmdHf14aGetSettings()
+
+    // assert
+    expect(actual).toEqual({
+      bcc: Hf14aBccMode.BLOCK0,
+      cl2: Hf14aCascadeLevelMode.FORCE,
+      cl3: Hf14aCascadeLevelMode.STANDARD,
+      rats: Hf14aRatsMode.SKIP,
+    })
+    expect(adapter.recv).toEqual([Buffer.from('11ef 0898 0000 0000 60 00', 'hex')])
+  })
+
+  test('#cmdHf14aSetSettings()', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0899 0068 0000 f7 00', 'hex'))
+
+    // act
+    await ultra.cmdHf14aSetSettings({
+      bcc: Hf14aBccMode.BLOCK0,
+      cl2: Hf14aCascadeLevelMode.FORCE,
+      cl3: Hf14aCascadeLevelMode.STANDARD,
+      rats: Hf14aRatsMode.SKIP,
+    })
+
+    // assert
+    expect(adapter.recv).toEqual([Buffer.from('11ef 0899 0000 0004 5b 02010002 fb', 'hex')])
+  })
+
+  test('#hf14aSettings() changes the field it is given and reads back all four', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 00000000 00', 'hex')) // get: all STANDARD
+    adapter.send.push(Buffer.from('11ef 0899 0068 0000 f7 00', 'hex')) // set: rats = SKIP
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 00000002 fe', 'hex')) // get: rats = SKIP
+
+    // act
+    const actual = await ultra.hf14aSettings({ rats: Hf14aRatsMode.SKIP })
+
+    // assert
+    expect(actual).toEqual({
+      bcc: Hf14aBccMode.STANDARD,
+      cl2: Hf14aCascadeLevelMode.STANDARD,
+      cl3: Hf14aCascadeLevelMode.STANDARD,
+      rats: Hf14aRatsMode.SKIP,
+    })
+    expect(adapter.recv).toEqual([
+      Buffer.from('11ef 0898 0000 0000 60 00', 'hex'),
+      Buffer.from('11ef 0899 0000 0004 5b 00000002 fe', 'hex'),
+      Buffer.from('11ef 0898 0000 0000 60 00', 'hex'),
+    ])
+  })
+
+  test('#hf14aSettings() sets nothing when the reader already reads that way', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 00000000 00', 'hex')) // get: all STANDARD
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 00000000 00', 'hex')) // get: all STANDARD
+
+    // act
+    await ultra.hf14aSettings({ rats: Hf14aRatsMode.STANDARD })
+
+    // assert
+    expect(adapter.recv).toEqual([
+      Buffer.from('11ef 0898 0000 0000 60 00', 'hex'),
+      Buffer.from('11ef 0898 0000 0000 60 00', 'hex'),
+    ])
+  })
+
+  test('#hf14aWithSettings() puts back the settings it found', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 00000000 00', 'hex')) // get: all STANDARD
+    adapter.send.push(Buffer.from('11ef 0899 0068 0000 f7 00', 'hex')) // set: bcc = BLOCK0
+    adapter.send.push(Buffer.from('11ef 0899 0068 0000 f7 00', 'hex')) // set: back to all STANDARD
+
+    // act
+    const actual = await ultra.hf14aWithSettings({ bcc: Hf14aBccMode.BLOCK0 }, async () => 'wrote')
+
+    // assert
+    expect(actual).toEqual('wrote')
+    expect(adapter.recv).toEqual([
+      Buffer.from('11ef 0898 0000 0000 60 00', 'hex'),
+      Buffer.from('11ef 0899 0000 0004 5b 02000000 fe', 'hex'),
+      Buffer.from('11ef 0899 0000 0004 5b 00000000 00', 'hex'),
+    ])
+  })
+
+  test('#hf14aWithSettings() puts back the settings it found when the operation throws', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 00000000 00', 'hex')) // get: all STANDARD
+    adapter.send.push(Buffer.from('11ef 0899 0068 0000 f7 00', 'hex')) // set: bcc = BLOCK0
+    adapter.send.push(Buffer.from('11ef 0899 0068 0000 f7 00', 'hex')) // set: back to all STANDARD
+
+    // act
+    const actual = ultra.hf14aWithSettings({ bcc: Hf14aBccMode.BLOCK0 }, async () => { throw new Error('tag refused page 02') })
+
+    // assert
+    await expect(actual).rejects.toThrow('tag refused page 02')
+    expect(adapter.recv).toEqual([
+      Buffer.from('11ef 0898 0000 0000 60 00', 'hex'),
+      Buffer.from('11ef 0899 0000 0004 5b 02000000 fe', 'hex'),
+      Buffer.from('11ef 0899 0000 0004 5b 00000000 00', 'hex'),
+    ])
+  })
+
+  test('#hf14aWithSettings() sets nothing when the reader already reads that way', async () => {
+    // arrange
+    adapter.send.push(Buffer.from('11ef 0898 0068 0004 f4 02000000 fe', 'hex')) // get: bcc is already BLOCK0
+
+    // act
+    await ultra.hf14aWithSettings({ bcc: Hf14aBccMode.BLOCK0 }, async () => {})
+
+    // assert
+    expect(adapter.recv).toEqual([Buffer.from('11ef 0898 0000 0000 60 00', 'hex')])
   })
 })
 

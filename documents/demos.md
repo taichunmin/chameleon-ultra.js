@@ -110,6 +110,20 @@ Keep a few mifare tags in browser with indexedDB.
 
 - - -
 
+## [mfu.html](https://taichunmin.idv.tw/chameleon-ultra.js/mfu.html)
+
+A ChameleonUltra tool for MIFARE Ultralight and NTAG tags.
+
+<h3>Features</h3>
+
+- Load/Emulate for slot of ChameleonUltra.
+- Read/Write for MIFARE Ultralight and NTAG tags.
+- Edit the dump as hex text, with the UID check bytes recomputed for you.
+- Read and edit the configuration pages without a datasheet.
+- Import/Export dump for the official CLI, Proxmark3 and Flipper Zero formats.
+
+- - -
+
 ## [hf14a-scanner.html](https://taichunmin.idv.tw/chameleon-ultra.js/hf14a-scanner.html)
 
 A tool to scan uid of ISO/IEC 14443-A tags.

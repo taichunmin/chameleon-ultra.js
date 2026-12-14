@@ -198,16 +198,16 @@ block script
 
         const logError = err => { ultra.value.emitter.emit('error', err) }
 
-        function mf1GenEmptyDump (antiColl) {
+        function mf1GenBlankDump (antiColl) {
           antiColl ??= {
             atqa: Buffer.from(ss.atqa, 'hex').toReversed(),
             sak: Buffer.from(ss.sak, 'hex'),
             uid: Buffer.from(ss.uid, 'hex'),
           }
-          return ChameleonUltra.mf1GenEmptyDump({ ...antiColl, tagType: TagType.MIFARE_1024 })
+          return ChameleonUltra.mf1GenBlankDump({ ...antiColl, tagType: TagType.MIFARE_1024 })
         }
 
-        if (!Buffer.isBuffer(ss.dump)) ss.dump = mf1GenEmptyDump()
+        if (!Buffer.isBuffer(ss.dump)) ss.dump = mf1GenBlankDump()
 
         async function btnImportDump () {
           try {
@@ -316,7 +316,7 @@ block script
           try {
             const msg1 = 'Mifare dump will be REPLACED! Continue?'
             if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
-            ss.dump = mf1GenEmptyDump()
+            ss.dump = mf1GenBlankDump()
           } catch (err) {
             logError(err)
             await swalFire({ icon: 'error', title: 'Reset failed', text: err.message })
@@ -415,7 +415,7 @@ block script
           })
           showLoading(genSwalCfg(0))
           const failed = []
-          const newDump = mf1GenEmptyDump({
+          const newDump = mf1GenBlankDump({
             atqa: Buffer.from(res.atqa, 'hex').toReversed(),
             sak: Buffer.from(res.sak, 'hex'),
             uid: Buffer.from(res.uid, 'hex'),

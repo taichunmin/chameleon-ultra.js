@@ -1,0 +1,1798 @@
+extends /include/bootstrap5
+
+block beforehtml
+  -
+    title = 'MIFARE Ultralight / NTAG'
+    description = 'Reading, writing, and emulating MIFARE Ultralight and NTAG tags with ChameleonUltra.'
+    ogUrl = `${baseurl}mfu.html`
+
+block style
+  style
+    :sass
+      [v-cloak]
+        display: none
+      // hide WebKit's disclosure marker; the help icon replaces it
+      summary.help-summary
+        cursor: pointer
+        &::-webkit-details-marker
+          display: none
+      .input-group > .input-group-text:first-child
+        width: 80px
+      // widen the cfg modal for its longest field labels
+      #cfgEditModal .input-group > .input-group-text:first-child
+        width: 100px
+
+block content
+  #app
+    nav-bar(baseurl=baseurl)
+    .container.font-monospace.p-3.pb-5(v-cloak)
+      header.text-center.mb-3
+        h4.d-flex.justify-content-center.align-items-center.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          = title
+      include /include/bootstrap5-adapter-content
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.svgmask-chameleon-ultra
+          | Emulator Management
+        .card-body.overflow-hidden
+          .row.g-2.ls-n1px
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-slot") slot
+              select.form-select.ls-n1px#ss-slot(v-model.number="ss.slot")
+                option(v-for="i of 8", :key="i", :value="i - 1") Slot {{ i }}
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-name") name
+              input.form-control.ls-n1px#ss-name(v-model="ss.name", placeholder="Slot name")
+              button.btn.btn-outline-secondary.icon-link(type="button", @click="ss.name = ''")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-magic") magic
+              select.form-select.ls-n1px#ss-magic(v-model.number="ss.magic")
+                option(value="0") Off
+                option(value="1") On
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-detection") detection
+              select.form-select.ls-n1px#ss-detection(v-model.number="ss.detection")
+                option(value="0") Off
+                option(value="1") On
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-write") write
+              select.form-select.ls-n1px#ss-write(v-model.number="ss.write")
+                option(value="0") Normal
+                option(value="1") Denied
+                option(value="2") Deceive
+                option(value="3") Shadow
+                option(value="4") Shadow Request
+            //- slot settings: not part of a dump
+            details.col-12
+              summary.help-summary.text-muted.icon-link.fs-14px
+                span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+                | What do these settings mean?
+              //- the emulator answers from its own anti-collision record, not pages 00-02
+              p.card-text.fs-14px.text-muted.ls-n1px.mb-0.mt-2
+                | The name is the slot's nickname, up to 32 bytes, and emptying it here deletes it there. Write says what the emulator does with a reader's WRITE: refuse it, acknowledge it without keeping it, or keep it in RAM until the slot is reloaded. Magic mode is this slot's and has nothing to do with a magic tag — it lets a reader rewrite the emulated UID and write the lock bytes, the Capability Container and the counters freely. Detection records the authentication attempts a reader makes; reading back what it recorded is not on this page.
+              p.card-text.fs-14px.text-muted.ls-n1px.mb-0
+                | Load brings the whole of a slot into the page — its dump, its Tag Info and the settings above — and Emulate puts all of that back, over whatever the slot held before. The UID a reader sees is kept beside the pages rather than in them, so Emulate sets it from the dump's pages 00 to 02, and Load says so when a slot's two disagree.
+            .col-6: button.btn.w-100.btn-outline-success.icon-link.justify-content-center(type="button", @click="btnEmuLoad") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/logout.svg)")] Load
+            .col-6: button.btn.w-100.btn-outline-primary.icon-link.justify-content-center(type="button", @click="btnEmuWrite") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/login.svg)")] Emulate
+            .col-12: button.btn.w-100.btn-sm.btn-outline-danger.ls-n1px.icon-link.justify-content-center(type="button", @click="btnEmuReset") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/restore.svg)")] Reset HF slot to default
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.svgmask-nfc
+          | Tag Management
+        .card-body.overflow-hidden
+          p.fs-14px.text-body-secondary.mb-2 Place the tag on the front (LED side).
+          .row.g-2.ls-n1px
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-keys") keys
+              textarea.form-control.ls-n1px#ss-keys(
+                :class="isValidKeys(ss.keys) ? 'is-valid' : 'is-invalid'",
+                v-model="ss.keys",
+                rows="4")
+            //- link the dictionary rather than copy it
+            details.col-12
+              summary.help-summary.text-muted.icon-link.fs-14px
+                span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+                | About the key list
+              p.card-text.fs-14px.text-muted.ls-n1px.mb-0.mt-2
+                | The 4 bytes PWD_AUTH keys to try, one per line, in the key-dictionary text format — so a .dic file pasted in works with its # comments intact. A MIFARE Ultralight C's 16 bytes 3DES key does not belong here: it lives in the dump's own key pages, behind Edit beside the configuration.
+                | proxmark3's #[a(href="https://github.com/RfidResearchGroup/proxmark3/tree/master/client/dictionaries", target="_blank") dictionary directory] is where to look for more, though not for these — it carries MIFARE Ultralight C's 3DES defaults and no 4 bytes key dictionary at all, because that project derives those from the UID rather than listing them.
+                | Trying a key is not free: once AUTHLIM many attempts have failed, a tag refuses every PWD_AUTH for good. So this list is run unasked only against a tag whose AUTHLIM reads as 0, and otherwise only after you have said yes to what is left.
+            //- irreversible groups are opt-in; the permanent ones get a red ?
+            p.col-12.card-text.fs-14px.text-muted.ls-n1px.mb-0
+              | Writing touches ordinary user memory and nothing else. Each switch adds one group of pages to that, and what will be written — and what will not, with the reason — is shown for you to accept before anything happens.
+            .col-12
+              .form-check.form-switch
+                input.form-check-input#write-uidPages(type="checkbox", v-model="ss.writeGroups.uidPages")
+                label.form-check-label(for="write-uidPages") Write the UID pages
+              details
+                summary.help-summary.text-muted.icon-link.fs-14px
+                  span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+                  | Details
+                p.form-text.fs-14px.text-muted.ls-n1px.mb-0.mt-1 Pages 00 and 01, and the second check byte and internal byte of page 02. Only a UID-changeable tag accepts them, and both check bytes come from the dump, where they are recomputed for you.
+            .col-12
+              .form-check.form-switch
+                input.form-check-input#write-oneWayPages(type="checkbox", v-model="ss.writeGroups.oneWayPages")
+                label.form-check-label(for="write-oneWayPages") Write the one-way pages
+              details
+                summary.help-summary.text-danger.icon-link.fs-14px
+                  span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+                  | Details
+                p.form-text.fs-14px.text-danger.ls-n1px.mb-0.mt-1 Page 03 — the OTP area or the Capability Container — the static lock bytes in page 02, and the dynamic or additional lock bytes above them. A bit set in any of these can never be cleared again, on any tag. On a MIFARE Ultralight C it also covers the one-way counter in page 29, which a write adds to rather than sets.
+            .col-12
+              .form-check.form-switch
+                input.form-check-input#write-cfgPages(type="checkbox", v-model="ss.writeGroups.cfgPages")
+                label.form-check-label(for="write-cfgPages") Write the configuration pages
+              details
+                summary.help-summary.text-danger.icon-link.fs-14px
+                  span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+                  | Details
+                p.form-text.fs-14px.text-danger.ls-n1px.mb-0.mt-1 AUTH0, PROT, AUTHLIM and the PWD and PACK pages — or a MIFARE Ultralight C's AUTH0, AUTH1 and 3DES key pages. This is what puts the dump's key on the tag and decides what that key protects, and CFGLCK is what makes both permanent.
+            .col-6: button.btn.w-100.btn-outline-success.icon-link.justify-content-center(type="button", @click="btnReadTag") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-down-outline.svg)")] Read
+            .col-6: button.btn.w-100.btn-outline-primary.icon-link.justify-content-center(type="button", @click="btnWriteTag") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-arrow-up-outline.svg)")] Write
+            //- compares every page of the dump
+            details.col-12
+              summary.help-summary.text-muted.icon-link.fs-14px
+                span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+                | What does Verify do?
+              p.card-text.fs-14px.text-muted.ls-n1px.mb-0.mt-2
+                | Verify writes nothing to the tag. It reads the tag the way Read does — the same key list and the same AUTHLIM guard, so it can still cost a failed attempt — and compares every page of the dump against what came back. A page the tag will not answer for is said to be out of reach rather than differing, and so are the pages holding the key, which a tag answers as zeros however they were written.
+            .col-12: button.btn.w-100.btn-outline-info.icon-link.justify-content-center(type="button", @click="btnVerifyTag") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/tag-check-outline.svg)")] Verify
+            .col-12: button.btn.w-100.btn-sm.btn-outline-secondary.ls-n1px.icon-link.justify-content-center(type="button", @click="btnResetKeys") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/restore.svg)")] Reset to well-known keys
+      .card.shadow.mb-2
+        h6.card-header.icon-link
+          span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/card-account-details-outline.svg)")
+          | Dump Data
+        .card-body.overflow-hidden
+          input.d-none(type="file", ref="dumpImportInput", @change="dumpImport?.cb?.($event.target.files[0])", @cancel="dumpImport?.cb?.()")
+          .row.g-2.ls-n1px
+            .col-6: button.btn.w-100.btn-outline-success.icon-link.justify-content-center(type="button", @click="btnImportDump") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-import-outline.svg)")] Import
+            .col-6: button.btn.w-100.btn-outline-primary.icon-link.justify-content-center(type="button", @click="btnExportDump") #[span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-export-outline.svg)")] Export
+            p.col-12.card-text.fs-14px.text-muted.ls-n1px.mb-0(v-if="importedAs !== ''") {{ importedAs }}
+        .card-body.overflow-hidden.border-top
+          details
+            summary.h6.card-title.help-summary.text-muted.icon-link.mb-0
+              | Tag Info
+              span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/help-circle-outline.svg)")
+            p.card-text.fs-14px.text-muted.ls-n1px.mt-2 What the tag keeps outside its pages, each behind a command of its own. A dump file carries it beside the dump, a dump itself never does — so a blank field here is one nobody has answered for.
+          .row.g-2.ls-n1px
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-atqa") atqa
+              input.form-control.ls-n1px#ss-atqa(
+                :class="{ 'is-invalid': !isHexOrEmpty(ss.atqa, 2) }",
+                v-model="ss.atqa",
+                placeholder="2 bytes, least significant byte first")
+              button.btn.btn-outline-secondary.icon-link(type="button", @click="ss.atqa = ''")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-sak") sak
+              input.form-control.ls-n1px#ss-sak(
+                :class="{ 'is-invalid': !isHexOrEmpty(ss.sak, 1) }",
+                v-model="ss.sak",
+                placeholder="1 byte")
+              button.btn.btn-outline-secondary.icon-link(type="button", @click="ss.sak = ''")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-version") version
+              input.form-control.ls-n1px#ss-version(
+                :class="{ 'is-invalid': !isHexOrEmpty(ss.version, 8) }",
+                v-model="ss.version",
+                placeholder="8 bytes, as GET_VERSION answers")
+              button.btn.btn-outline-secondary.icon-link(type="button", @click="ss.version = ''")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-signature") signature
+              textarea.form-control.ls-n1px#ss-signature(
+                :class="{ 'is-invalid': !isHexOrEmpty(ss.signature, 32) }",
+                rows="2",
+                v-model="ss.signature",
+                placeholder="32 bytes, as READ_SIG answers")
+            .input-group.input-group-sm(v-for="i of 3", :key="i")
+              label.input-group-text.justify-content-center(:for="`ss-counters${i - 1}`") counter{{ i - 1 }}
+              input.form-control.ls-n1px(
+                :class="{ 'is-invalid': !isCounterOrEmpty(ss.counters[i - 1].counter) }",
+                :id="`ss-counters${i - 1}`",
+                :placeholder="`24-bit counter at address ${i - 1}`",
+                type="number",
+                v-model.number="ss.counters[i - 1].counter")
+              label.input-group-text.justify-content-center(:for="`ss-tearings${i - 1}`") tearing
+              .input-group-text
+                input.form-check-input.mt-0(
+                  :checked="isTearingRaised(ss.counters[i - 1].tearing)",
+                  :id="`ss-tearings${i - 1}`",
+                  type="checkbox",
+                  @change="setTearingRaised(i - 1, $event.target.checked)")
+              button.btn.btn-outline-secondary.icon-link(type="button", @click="ss.counters[i - 1].tearing = ''")
+                span.svgmask.fs-1dot5em(style="--svgmask-url: url(https://api.iconify.design/mdi/close.svg)")
+        .card-body.overflow-hidden.border-top
+          h6.card-title Tag Dump
+          .row.g-2.ls-n1px
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-tagType") tagType
+              input.form-control.ls-n1px#ss-tagType(disabled, :value="tagTypeName")
+              button.btn.btn-outline-secondary(type="button", @click="btnEditTagType") Change
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="uid") uid
+              input.form-control.ls-n1px#uid(
+                :class="{ 'is-invalid': !uidValid }",
+                :value="uid",
+                @input="onUidInput",
+                placeholder="7 bytes UID, both check bytes are recomputed for you")
+            //- cfg pages shown beside the dump; edit via the modal
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="cfg") config
+              textarea.form-control.ls-n1px#cfg(readonly, rows="2", :placeholder="cfgNote", :value="cfgHex")
+              button.btn.btn-outline-secondary(type="button", :disabled="cfgHex === ''", @click="btnEditCfg") Edit
+            .input-group.input-group-sm
+              label.input-group-text.justify-content-center(for="ss-body") body
+              textarea.form-control.ls-n1px#ss-body(
+                :class="bodyHasError ? 'is-invalid' : 'is-valid'",
+                placeholder="One page per line, 4 bytes of hex each",
+                rows="17",
+                v-model="ss.body")
+            //- said of a file and of a tag alike, since either can stop short of the product's page count
+            p.col-12.card-text.fs-14px.text-danger.ls-n1px.mb-0(v-if="ss.pagesRead < pageCount")
+              | Only {{ ss.pagesRead }} of {{ pageCount }} pages were read. The rest was padded here, not read as zero.
+            //- a clean dump is said by there being nothing here, rather than by an empty box saying so
+            .col-12(v-if="findings.length > 0")
+              h6.card-title.fs-14px Findings
+              p.card-text.fs-14px.text-muted.ls-n1px What is wrong, permanent, or not what it looks like in the dump, as it stands right now. Nothing here refuses anything — deciding a finding is disqualifying is yours.
+              .d-flex.align-items-baseline.gap-2.fs-14px.ls-n1px.mb-1(v-for="(finding, i) of findings", :key="i")
+                span.badge.flex-shrink-0(:class="finding.level === mfuDumpFindingLevel.ERROR ? 'text-bg-danger' : 'text-bg-warning'") {{ finding.level }}
+                span.flex-shrink-0.text-muted(v-if="finding.pageHex !== ''") page {{ finding.pageHex }}
+                span {{ finding.message }}
+    .modal.fade(tabindex="-1", ref="tagTypePickerModal")
+      .modal-dialog.modal-dialog-centered
+        .modal-content
+          .modal-header
+            h5.modal-title {{ tagTypePicker.title }}
+            button.btn-close(type="button", data-bs-dismiss="modal", aria-label="Close")
+          .modal-body.p-0
+            ul.list-group.list-group-flush
+              button.list-group-item.list-group-item-action.d-flex.justify-content-between.align-items-center(
+                :class="[ss.tagType === tagType ? 'list-group-item-secondary' : '']",
+                :key="tagType",
+                @click="tagTypePicker?.cb?.(tagType)",
+                type="button",
+                v-for="tagType of tagTypePicker.tagTypes",
+              )
+                span.ls-n1px {{ tagTypeNames[tagType] }}
+                span.text-muted.fs-14px {{ mfuMaxPage.get(tagType) }} pages
+    //- edits a copy; only Apply writes back
+    .modal.fade#cfgEditModal(tabindex="-1", ref="cfgEditModal")
+      .modal-dialog.modal-dialog-centered.modal-lg.modal-dialog-scrollable
+        .modal-content
+          .modal-header
+            h5.modal-title.icon-link
+              span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/cog.svg)")
+              | Edit Configuration
+            button.btn-close(type="button", data-bs-dismiss="modal", aria-label="Close")
+          .modal-body
+            p.card-text.fs-14px.text-muted.ls-n1px Pages {{ cfgEditPages }} of a {{ tagTypeNames[cfgEdit.tagType] }}, as the fields they hold. Only the fields this product has a bit for are offered; the rest of those pages keeps whatever the dump already had. Nothing changes until you apply.
+            .row.g-2.ls-n1px
+              template(v-if="cfgHasMirror")
+                .col-12
+                  .input-group.input-group-sm
+                    label.input-group-text.justify-content-center(for="cfg-mirrorMode") mirrorMode
+                    select.form-select.ls-n1px#cfg-mirrorMode(v-model.number="cfgEdit.form.mirrorMode")
+                      option(v-for="mode of cfgMirrorModes", :key="mode", :value="mode") {{ mfuMirrorModeNames[mode] }}
+                  .form-text.fs-14px.text-muted.ls-n1px MIRROR_CONF, what the tag assembles into its user memory as ASCII while a reader reads it. The mirror never occupies the pages it appears in — writing to them still stores what you wrote.
+                .col-12
+                  .input-group.input-group-sm
+                    label.input-group-text.justify-content-center(for="cfg-mirrorPage") mirrorPage
+                    input.form-control.ls-n1px#cfg-mirrorPage(
+                      :class="{ 'is-invalid': !cfgFieldValid('mirrorPage') }",
+                      v-model="cfgEdit.form.mirrorPage",
+                      placeholder="1 byte, the page the mirror starts in")
+                    label.input-group-text.justify-content-center(for="cfg-mirrorByte") mirrorByte
+                    select.form-select.ls-n1px#cfg-mirrorByte(v-model.number="cfgEdit.form.mirrorByte")
+                      option(v-for="n in 4", :key="n", :value="n - 1") {{ n - 1 }}
+                  .form-text.fs-14px.text-muted.ls-n1px MIRROR_PAGE and MIRROR_BYTE, where in that page the mirror starts. Both are only read when something is mirrored.
+              .col-12(v-if="cfgHasStrgMod")
+                .form-check.form-switch
+                  input.form-check-input#cfg-strgModEn(type="checkbox", v-model="cfgEdit.form.strgModEn")
+                  label.form-check-label(for="cfg-strgModEn") strgModEn
+                .form-text.fs-14px.text-muted.ls-n1px STRG_MOD_EN, whether the strong load modulation the NFC Forum calls for is enabled.
+              .col-12
+                .input-group.input-group-sm
+                  label.input-group-text.justify-content-center(for="cfg-auth0") auth0
+                  input.form-control.ls-n1px#cfg-auth0(
+                    :class="{ 'is-invalid': !cfgFieldValid('auth0') }",
+                    v-model="cfgEdit.form.auth0",
+                    placeholder="1 byte, a page number")
+                .form-text.fs-14px.text-muted.ls-n1px {{ cfgAuth0Note }}
+              .col-12
+                .form-check.form-switch
+                  input.form-check-input#cfg-prot(type="checkbox", v-model="cfgEdit.form.prot")
+                  label.form-check-label(for="cfg-prot") prot
+                .form-text.fs-14px.text-muted.ls-n1px {{ cfgProtNote }}
+              template(v-if="!cfgIsTdes")
+                .col-12
+                  .form-check.form-switch
+                    input.form-check-input#cfg-cfglck(type="checkbox", v-model="cfgEdit.form.cfglck")
+                    label.form-check-label(for="cfg-cfglck") cfglck
+                  .form-text.fs-14px.text-danger.ls-n1px CFGLCK. From the next power cycle it makes the first two configuration pages permanently read-only — AUTH0, PROT, AUTHLIM and the mirror can never be changed again, though the PWD and PACK pages stay writable. It cannot be cleared on any tag once written.
+                .col-12
+                  .input-group.input-group-sm
+                    label.input-group-text.justify-content-center(for="cfg-authlim") authlim
+                    select.form-select.ls-n1px#cfg-authlim(v-model.number="cfgEdit.form.authlim")
+                      option(v-for="n in 8", :key="n", :value="n - 1") {{ n === 1 ? '0 — unlimited' : n - 1 }}
+                  .form-text.fs-14px.text-danger.ls-n1px AUTHLIM, how many failed PWD_AUTH attempts the tag permits. Once that many have failed it refuses every further one for good; only a successful attempt clears the count.
+                template(v-if="cfgHasNfcCnt")
+                  .col-12
+                    .form-check.form-switch
+                      input.form-check-input#cfg-nfcCntEn(type="checkbox", v-model="cfgEdit.form.nfcCntEn")
+                      label.form-check-label(for="cfg-nfcCntEn") nfcCntEn
+                    .form-text.fs-14px.text-muted.ls-n1px NFC_CNT_EN, whether the NFC counter counts READ commands and can be read back with READ_CNT.
+                  .col-12
+                    .form-check.form-switch
+                      input.form-check-input#cfg-nfcCntPwdProt(type="checkbox", v-model="cfgEdit.form.nfcCntPwdProt")
+                      label.form-check-label(for="cfg-nfcCntPwdProt") nfcCntPwdProt
+                    .form-text.fs-14px.text-muted.ls-n1px NFC_CNT_PWD_PROT, whether READ_CNT requires a successful PWD_AUTH first.
+              .col-12
+                .input-group.input-group-sm
+                  label.input-group-text.justify-content-center(for="cfg-key") key
+                  input.form-control.ls-n1px#cfg-key(
+                    :class="{ 'is-invalid': !cfgFieldValid('key') }",
+                    v-model="cfgEdit.form.key",
+                    :placeholder="`${cfgKeyBytes} bytes`")
+                .form-text.fs-14px.text-muted.ls-n1px {{ cfgKeyNote }}
+              .col-12(v-if="!cfgIsTdes")
+                .input-group.input-group-sm
+                  label.input-group-text.justify-content-center(for="cfg-pack") pack
+                  input.form-control.ls-n1px#cfg-pack(
+                    :class="{ 'is-invalid': !cfgFieldValid('pack') }",
+                    v-model="cfgEdit.form.pack",
+                    placeholder="2 bytes")
+                .form-text.fs-14px.text-muted.ls-n1px The PACK page, which the tag answers a successful PWD_AUTH with. As with the key, a real tag never reads it back.
+          .modal-footer
+            button.btn.btn-outline-secondary(type="button", @click="cfgEdit?.cb?.()") Cancel
+            button.btn.btn-outline-primary(type="button", :disabled="!cfgEditValid", @click="cfgEdit?.cb?.(cfgEdit.form)") Apply
+    .modal.fade(tabindex="-1", ref="dumpExportModal")
+      .modal-dialog.modal-dialog-centered.modal-lg
+        .modal-content
+          .modal-header
+            h5.modal-title.icon-link
+              span.svgmask.fs-1dot2em(style="--svgmask-url: url(https://api.iconify.design/mdi/file-export-outline.svg)")
+              | Export Dump
+            button.btn-close(type="button", data-bs-dismiss="modal", aria-label="Close")
+          .modal-body
+            //- formats this dump can't be written as are disabled with a reason
+            a.btn.w-100.text-start.mb-2(
+              :aria-disabled="item.href ? null : 'true'",
+              :class="[item.href ? 'btn-outline-primary' : 'btn-outline-secondary disabled']",
+              :download="item.download",
+              :href="item.href",
+              :key="item.format",
+              :tabindex="item.href ? null : -1",
+              target="_blank",
+              v-for="item of dumpExport.items")
+              .my-1.ls-n1px {{ item.name }}
+              h6.text-muted.fs-14px.ls-n1px.mb-1 {{ item.note }}
+  include /include/bootstrap5-navbar-content
+
+block script
+  script(type="module").
+    import { Buffer, ChameleonUltra, DeviceMode, FreqType, Hf14aBccMode, MfuDumpFindingLevel, MfuDumpFormat, MfuFirstCfgPageByTagType, MfuFlipperNameByTagType, MfuMaxPage, MfuMirrorMode, MfuTagFeatureByTagType, NxpMfuType, NxpMfuTypeName, TagType } from 'chameleon-ultra.js'
+    import Debug from 'chameleon-ultra.js/plugin/Debug'
+    import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
+    import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+    import { Modal } from 'bootstrap'
+    import _ from 'lodash'
+    import { computed, createApp, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
+    import { btnAdapterTips, loadPageStorage, savePageStorage, showLoading, swalConfirm, swalFire } from '@app/js/bootstrap5-utils.mjs'
+    import NavBar from '@app/js/bootstrap5-navbar.mjs'
+
+    const ultraUsb = new ChameleonUltra()
+    await ultraUsb.use(new Debug())
+    await ultraUsb.use(new WebserialAdapter())
+    const ultraBle = new ChameleonUltra()
+    await ultraBle.use(new Debug())
+    await ultraBle.use(new WebbleAdapter())
+
+    // emulatable tag types, smallest first
+    const MFU_TAG_TYPES = [
+      TagType.MF0_ICU1, TagType.NTAG_210, TagType.MF0_UL11, TagType.NTAG_212, TagType.MF0_UL21,
+      TagType.NTAG_213, TagType.MF0_ICU2, TagType.NTAG_215, TagType.NTAG_216,
+    ]
+    const TAG_TYPE_NAMES = _.fromPairs(_.map(MFU_TAG_TYPES, tagType => [tagType, TagType[tagType]]))
+    const BYTES_PER_MFU_PAGE = 4
+    const BYTES_PER_MFU_UID = 7
+    const BYTES_PER_MFU_KEY = 4
+    const BYTES_PER_MFU_PACK = 2
+    const BYTES_PER_MFU_TDES_KEY = 16
+    /** How many pages the configuration block of a MIFARE Ultralight EV1 / NTAG is, starting at `MfuFirstCfgPageByTagType`: MIRROR/MOD and AUTH0, ACCESS, the PWD page, the PACK page. */
+    const MFU_CFG_PAGES = 4
+    /** Where MIFARE Ultralight C keeps AUTH0, outside the layout `MfuFirstCfgPageByTagType` describes: AUTH1 is the page after it, then its 3DES key across the four pages after that. */
+    const MF0ICU2_AUTH0_PAGE = 0x2A
+    const MF0ICU2_CFG_PAGES = 6
+    /** Page 2, whose second check byte and internal byte belong to the UID while the static lock bytes beside them do not — the one page a write group cannot own outright. */
+    const MFU_STRADDLE_PAGE = 0x02
+    /** How many bytes of nickname a slot holds, which is what the device refuses a longer name against. */
+    const MAX_SLOT_NAME_BYTES = 32
+    /**
+     * The byte a tearing flag reads as when no tearing event happened, which is what a tag answers
+     * `CHECK_TEARING_EVENT` with and what a dump file carries.
+     *
+     * It is the only one of the two that says anything: a file leaves `00` behind for a counter nobody ever asked
+     * about, and that cannot be told from a counter whose increment was really interrupted. So this is what a flag
+     * is tested against, and `00` is only ever "not this".
+     */
+    const MFU_TEARING_NONE = 0xBD
+    /** What the emulator answers `CHECK_TEARING_EVENT` with when its flag is raised, and so the byte a raised flag is held as in Tag Info. */
+    const MFU_TEARING_RAISED = 0x00
+
+    /*
+     * Which of the named fields a product actually has, so the configuration modal never offers one the chip has no
+     * bit for. Every product with configuration pages has AUTH0, PROT, CFGLCK, AUTHLIM, the PWD page and the PACK
+     * page; these three are what differ between them.
+     *
+     * A product with no bit for a field still stores whatever sits in its place, and the SDK's encoder writes every
+     * field back — so a field left out here keeps the value the dump already had rather than being cleared.
+     */
+    /** The ASCII mirror is the NTAG family's alone; the two MIFARE Ultralight EV1 types have none at all. */
+    const MFU_MIRROR_TAG_TYPES = [TagType.NTAG_210, TagType.NTAG_212, TagType.NTAG_213, TagType.NTAG_215, TagType.NTAG_216]
+    /** The NFC counter, and with it NFC_CNT_EN, NFC_CNT_PWD_PROT and the two mirror modes that mirror a counter. */
+    const MFU_NFC_COUNTER_TAG_TYPES = [TagType.NTAG_213, TagType.NTAG_215, TagType.NTAG_216]
+    /** STRG_MOD_EN, which the two smaller NTAGs have no bit for and every other configurable product does. */
+    const MFU_STRG_MOD_TAG_TYPES = [TagType.MF0_UL11, TagType.MF0_UL21, TagType.NTAG_213, TagType.NTAG_215, TagType.NTAG_216]
+
+    /**
+     * Which of the nine tag types a physical product is read into, keyed by what that product answers
+     * `GET_VERSION` with.
+     *
+     * Only the nine exact products are here. A physical NTAG 213F, my-d, NTAG I2C or MIFARE Ultralight AES is a
+     * product this page has no tag type for at all, and reading it as a lookalike of the same page count would
+     * be a claim rather than an identification — so anything absent here is named by the user instead, which is
+     * the stance importing a file already takes when the file cannot settle the product.
+     */
+    const TAG_TYPE_BY_NXP_MFU_TYPE = {
+      [NxpMfuType.NTAG_210]: TagType.NTAG_210,
+      [NxpMfuType.NTAG_212]: TagType.NTAG_212,
+      [NxpMfuType.NTAG_213]: TagType.NTAG_213,
+      [NxpMfuType.NTAG_215]: TagType.NTAG_215,
+      [NxpMfuType.NTAG_216]: TagType.NTAG_216,
+      [NxpMfuType.UL]: TagType.MF0_ICU1,
+      [NxpMfuType.UL_C]: TagType.MF0_ICU2,
+      [NxpMfuType.UL_EV1_128]: TagType.MF0_UL21,
+      [NxpMfuType.UL_EV1_48]: TagType.MF0_UL11,
+    }
+
+    /**
+     * What the key list starts as, written as the key-dictionary text the list is read in — so the seeded list
+     * is also an example of what can be pasted into it.
+     *
+     * It is this short because there is little else to put in it. The first is the delivery state every
+     * datasheet of this family names; the other two are the only static keys proxmark3 tries, from its own
+     * `default_pwd_pack`. Everything else that project knows about it derives from the UID rather than lists.
+     */
+    const WELL_KNOWN_KEYS = [
+      '# The delivery state of every MIFARE Ultralight EV1 / NTAG',
+      'FFFFFFFF',
+      '# NExT and copykey, the two static keys proxmark3 tries',
+      '4E457854',
+      'B6AA558D',
+    ].join('\n')
+
+    /**
+     * Each write group as the SDK's own name for it and as the pages it adds, in the order the page offers them —
+     * so the switches, the confirmation and the report all read one list rather than three that can drift apart.
+     *
+     * Ordinary user memory is not among them: it is what a write touches with none of these selected, so it is
+     * never opted into and never left out.
+     */
+    const WRITE_GROUPS = [
+      ['uidPages', 'the UID pages'],
+      ['oneWayPages', 'the one-way pages'],
+      ['cfgPages', 'the configuration pages'],
+    ]
+
+    /** Each mirror mode said as what it puts in user memory, since the enum's own name says only which fields. */
+    const MFU_MIRROR_MODE_NAMES = {
+      [MfuMirrorMode.OFF]: 'Nothing is mirrored',
+      [MfuMirrorMode.UID]: 'The UID, as 14 bytes of ASCII hex',
+      [MfuMirrorMode.COUNTER]: 'The NFC counter, as 6 bytes of ASCII hex',
+      [MfuMirrorMode.UID_COUNTER]: 'The UID, an x separator and the NFC counter, 21 bytes',
+    }
+
+    // format names as their own tools name them
+    const DUMP_FORMAT_NAMES = {
+      [MfuDumpFormat.EML]: 'the official CLI\'s hex text',
+      [MfuDumpFormat.FLIPPER]: 'a Flipper Zero .nfc file',
+      [MfuDumpFormat.PM3_BIN]: 'a proxmark3 binary dump',
+      [MfuDumpFormat.PM3_JSON]: 'a proxmark3 JSON dump',
+      [MfuDumpFormat.RAW]: 'raw page data',
+    }
+
+    /**
+     * What the export dialog offers each format as: the name the tool that reads it would give the file, and what
+     * the file does and does not carry beyond its pages. The two travel together because a reader choosing between
+     * five downloads is choosing on both at once.
+     *
+     * The names are each tool's own rather than a rule invented here. The two binary forms in particular are told
+     * apart the way proxmark3 tells them apart: `hf mfu dump` writes the prefixed dump under a `-dump` suffix, and
+     * the bare page data `hf mfu eload` reads carries no such suffix. A Flipper Zero names what it saves after
+     * nothing in particular, so only its `NFC` prefix and its `.nfc` extension come from it.
+     */
+    const DUMP_FORMAT_EXPORTS = {
+      [MfuDumpFormat.EML]: {
+        filename: uidHex => `hf-mfu-${uidHex}-dump.eml`,
+        // version and signature as `#` comments; counters are not carried
+        note: 'Hex text, one page per line, which the official CLI\'s `hf mfu eload` and `esave` read. The version and signature ride above the pages as the `#` comments the CLI writes them as. No counters.',
+      },
+      [MfuDumpFormat.FLIPPER]: {
+        filename: uidHex => `NFC_${uidHex}.nfc`,
+        note: 'The only format that records which product this is, and the only one that carries every field of the Tag Info. Drop it in the Flipper Zero\'s nfc folder.',
+      },
+      [MfuDumpFormat.PM3_BIN]: {
+        filename: uidHex => `hf-mfu-${uidHex}-dump.bin`,
+        note: 'proxmark3\'s binary dump: a 56 bytes prefix carrying the version, signature and counters, then the pages. The `-dump` is proxmark3\'s own mark for the prefixed form.',
+      },
+      [MfuDumpFormat.PM3_JSON]: {
+        filename: uidHex => `hf-mfu-${uidHex}-dump.json`,
+        note: 'The JSON half of what proxmark3\'s `hf mfu dump` writes, carrying the version, signature and counters beside the pages.',
+      },
+      [MfuDumpFormat.RAW]: {
+        filename: uidHex => `hf-mfu-${uidHex}.bin`,
+        note: 'Bare page data with nothing in front of it, which is what proxmark3 loads with `hf mfu eload` and what the official CLI writes to a file it was not told to write hex to. Pages only.',
+      },
+    }
+
+    const toHex = buf => _.toUpper(buf.toString('hex'))
+    /** A byte as the `NN` every datasheet of this family writes a page number, an AUTH0 or a check byte as. */
+    const toHexByte = num => _.toUpper(num.toString(16).padStart(2, '0'))
+
+    /**
+     * A set of page numbers said as the ranges they fall into, which is how a couple of hundred of them fit in a
+     * sentence a user will actually read. An empty set is `none`, so that a summary saying which pages is never a
+     * summary trailing off into nothing.
+     */
+    function toPageRanges (pages) {
+      const ranges = []
+      for (const page of _.sortBy(_.uniq(pages))) {
+        const last = _.last(ranges)
+        if (!_.isNil(last) && last[1] + 1 === page) last[1] = page
+        else ranges.push([page, page])
+      }
+      if (ranges.length === 0) return 'none'
+      return _.map(ranges, ([from, to]) => from === to ? toHexByte(from) : `${toHexByte(from)} to ${toHexByte(to)}`).join(', ')
+    }
+    const toBodyHex = body => ChameleonUltra.mfuDumpToEml({ body })
+    const pageCountOf = tagType => MfuMaxPage.get(tagType) ?? 0
+    /** Exactly `len` bytes of hex, which is what a field the user is still typing into is not yet. */
+    const isHex = (str, len) => new RegExp(`^[\\dA-Fa-f]{${len * 2}}$`).test(str)
+    const isValidUid = str => isHex(str, BYTES_PER_MFU_UID)
+    /** A Tag Info field is either exactly `len` bytes of hex, or empty because nobody has answered for it. */
+    const isHexOrEmpty = (str, len) => str === '' || isHex(str, len)
+    /** A counter is either a 24-bit unsigned integer, or empty because nobody has answered for it. */
+    const isCounterOrEmpty = val => val === '' || (_.isInteger(val) && val >= 0 && val < 0x1000000)
+    /**
+     * Whether a tearing flag reads as raised: anything but the canonical `BD` a tag answers when it is not — the
+     * same test the write-back warning already makes elsewhere on this page. Blank, since nobody has answered
+     * for it, reads as not raised, same as a tag that has never been asked.
+     */
+    const isTearingRaised = tearingHex => tearingHex !== '' && _.toUpper(tearingHex) !== toHexByte(MFU_TEARING_NONE)
+
+    /**
+     * Whether the key list is the key-dictionary text format throughout: `#` to the end of a line is a comment
+     * and a blank line is nothing, both of which belong to that format, and everything left must be a whole
+     * `4 bytes` key.
+     *
+     * The comments are stripped exactly the way the SDK's reader strips them, so that what is marked valid here
+     * and what it will read are the same text. It is stricter than that reader in one direction on purpose: the
+     * reader keeps whatever parses and drops the rest, which would let a mistyped key vanish in silence.
+     */
+    function isValidKeys (str) {
+      const lines = _.reject(_.map(str.split('\n'), line => line.replace(/#.*$/, '').trim()), line => line === '')
+      return lines.length > 0 && _.every(lines, line => isHex(line, BYTES_PER_MFU_KEY))
+    }
+
+    /** A blank dump of `tagType` in its delivery state, carrying `uidHex` over when there is one to carry. */
+    function genBlankBodyHex (tagType, uidHex) {
+      const opts = { tagType }
+      if (isValidUid(uidHex)) opts.uid = Buffer.from(uidHex, 'hex')
+      return toBodyHex(ChameleonUltra.mfuGenBlankDump(opts))
+    }
+
+    /**
+     * The dump is hex text, so this is the one place it becomes bytes: whatever bytes the text is, however few or
+     * many — or null while it is not bytes at all, which an odd number of hex digits is because the user is halfway
+     * through typing one.
+     *
+     * The checker is what this feeds, and it deliberately does not ask whether the length is the product's: the
+     * checker answers that itself, in a sentence, where a null here would only say nothing.
+     */
+    function toBodyBuf (bodyHex) {
+      const hex = bodyHex.replace(/\s/g, '')
+      if (hex.length % 2 !== 0 || !/^[\dA-Fa-f]*$/.test(hex)) return null
+      return Buffer.from(hex, 'hex')
+    }
+
+    /**
+     * A dump that stopped short, padded up to the whole of `tagType` so that everything downstream of it can
+     * ask for a product-sized dump. What was padded is only ever said by `pagesRead` beside it, never by the
+     * bytes — which is exactly why nothing here marks them.
+     */
+    function padToDumpLen (body, tagType) {
+      const padded = new Buffer(pageCountOf(tagType) * BYTES_PER_MFU_PAGE)
+      body.copy(padded)
+      return padded
+    }
+
+    /** The dump as the whole of `tagType`, or null while the text is not that — which is what everything but the checker needs it to be. */
+    function toWholeBodyBuf (bodyHex, tagType) {
+      const buf = toBodyBuf(bodyHex)
+      return _.isNil(buf) || buf.length !== pageCountOf(tagType) * BYTES_PER_MFU_PAGE ? null : buf
+    }
+
+    /**
+     * The one thing the checker cannot be asked about, since it takes bytes and this is text that is not bytes yet.
+     * Said in the shape of a finding so that the panel has one kind of thing to render, and at error level because
+     * text that is not hex is the dump contradicting what a dump is.
+     *
+     * It carries no `code`: nothing here matches on one, and a code of this page's own invention would sit in the
+     * namespace `MfuDumpFindingCode` owns and promises to keep stable.
+     */
+    const BODY_NOT_HEX_FINDING = {
+      level: MfuDumpFindingLevel.ERROR,
+      message: 'The dump is not hex: it is pairs of hex digits, with whitespace anywhere you like between them.',
+    }
+
+    /** Whether a tag type is the one whose configuration is its own field set in pages of its own, and so which of the two codec pairs owns its bytes. */
+    const isTdesCfg = tagType => tagType === TagType.MF0_ICU2
+
+    /**
+     * Which pages hold a product's configuration, or `null` for the one product that has none to hold.
+     *
+     * Two layouts, never one: the four configuration pages of a MIFARE Ultralight EV1 / NTAG, or MIFARE Ultralight C's
+     * AUTH0, AUTH1 and key pages, which are not configuration pages and are never read as if they were. This says
+     * only where each sits, so that the page can show either as bytes; which fields are in them is the codec's.
+     */
+    function cfgPagesOf (tagType) {
+      const firstCfgPage = MfuFirstCfgPageByTagType.get(tagType) ?? 0
+      if (firstCfgPage > 0) return { from: firstCfgPage, to: firstCfgPage + MFU_CFG_PAGES }
+      if (isTdesCfg(tagType)) return { from: MF0ICU2_AUTH0_PAGE, to: MF0ICU2_AUTH0_PAGE + MF0ICU2_CFG_PAGES }
+      // the original MIFARE Ultralight configures nothing: lock bytes and an OTP page, and no key anywhere
+      return null
+    }
+
+    /**
+     * Which pages hold a product's key: the PWD and PACK pages of a MIFARE Ultralight EV1 / NTAG, or the four
+     * 3DES key pages of a MIFARE Ultralight C. Both layouts put them at the end of the pages `cfgPagesOf` names,
+     * after the two that configure what the key protects.
+     *
+     * A real tag answers all zeros for them however they were written, so they are the pages a comparison against
+     * a dump holding a key differs in whatever that key is.
+     */
+    function keyPagesOf (tagType) {
+      const pages = cfgPagesOf(tagType)
+      return _.isNil(pages) ? [] : _.range(pages.from + 2, pages.to)
+    }
+
+    /**
+     * The decoded fields as the modal edits them, which is hex text wherever the codec has a byte or a buffer — so
+     * that a half-typed value is a half-typed field rather than a number nobody meant.
+     */
+    function cfgToForm (cfg, tagType) {
+      const form = { ...cfg, auth0: toHexByte(cfg.auth0), key: toHex(cfg.key) }
+      if (!isTdesCfg(tagType)) Object.assign(form, { mirrorPage: toHexByte(cfg.mirrorPage), pack: toHex(cfg.pack) })
+      return form
+    }
+
+    /** The form back in the shape its codec takes it in, which is where that hex text becomes a number or a buffer again. */
+    function cfgFromForm (form, tagType) {
+      const cfg = { ...form, auth0: parseInt(form.auth0, 16), key: Buffer.from(form.key, 'hex') }
+      if (!isTdesCfg(tagType)) Object.assign(cfg, { mirrorPage: parseInt(form.mirrorPage, 16), pack: Buffer.from(form.pack, 'hex') })
+      return cfg
+    }
+
+    /** A format named the way its own tool names it, falling back to the SDK's own name for one this page has no wording for. */
+    const formatName = format => DUMP_FORMAT_NAMES[format] ?? format
+
+    /**
+     * Which format a file was read as, and every other reading its bytes also allow. Two readings of one file can be
+     * two dumps a `56 bytes` prefix apart, so an ambiguous file is said to be ambiguous rather than quietly taken as
+     * the first reading — and it is said here rather than only in the dialog, since only the user can settle it.
+     */
+    function importedAsSummary (formats) {
+      const [format, ...others] = formats
+      if (_.isNil(format)) return ''
+      return _.compact([
+        `Imported as ${formatName(format)}.`,
+        others.length > 0 && `The same bytes are also a whole dump as ${_.map(others, formatName).join(', ')}, so check this is the reading you wanted.`,
+      ]).join(' ')
+    }
+
+    window.vm = createApp({
+      components: { NavBar },
+      setup () {
+        const ls = reactive({ adapter: 'ble' })
+        const ss = reactive({
+          atqa: '',
+          body: genBlankBodyHex(TagType.NTAG_213, ''),
+          counters: _.times(3, () => ({ counter: '', tearing: '' })),
+          detection: 0,
+          // formats the last imported file matched, best first
+          importFormats: [],
+          keys: WELL_KNOWN_KEYS,
+          magic: 0,
+          name: '',
+          // pages that came from the imported file
+          pagesRead: pageCountOf(TagType.NTAG_213),
+          sak: '',
+          signature: '',
+          slot: 0,
+          tagType: TagType.NTAG_213,
+          version: '',
+          write: 0,
+          // page groups a tag write adds to user memory; always confirmed before writing
+          writeGroups: { cfgPages: false, oneWayPages: false, uidPages: false },
+        })
+        // the modal's copy of the decoded fields
+        const cfgEdit = reactive({ cb: null, form: {}, tagType: TagType.NTAG_213 })
+        const cfgEditModalRef = useTemplateRef('cfgEditModal')
+        const dumpExport = reactive({ items: [] })
+        const dumpExportModalRef = useTemplateRef('dumpExportModal')
+        const dumpImport = reactive({ cb: null })
+        const dumpImportInputRef = useTemplateRef('dumpImportInput')
+        const tagTypePicker = reactive({ cb: null, tagTypes: MFU_TAG_TYPES, title: '' })
+        const tagTypePickerModalRef = useTemplateRef('tagTypePickerModal')
+
+        loadPageStorage(localStorage, ls)
+        loadPageStorage(sessionStorage, ss)
+        watch(ls, () => { savePageStorage(localStorage, ls) }, { deep: true })
+        watch(ss, () => { savePageStorage(sessionStorage, ss) }, { deep: true })
+
+        const ultra = computed(() => ls.adapter === 'usb' ? ultraUsb : ultraBle)
+        const logError = err => { ultra.value.emitter.emit('error', err) }
+
+        const tagTypeName = computed(() => TAG_TYPE_NAMES[ss.tagType] ?? '?')
+        const pageCount = computed(() => pageCountOf(ss.tagType))
+        const importedAs = computed(() => importedAsSummary(ss.importFormats))
+        const bodyBuf = computed(() => toWholeBodyBuf(ss.body, ss.tagType))
+
+        /**
+         * What is wrong, permanent or not what it looks like in the dump, recomputed from the dump text — so from
+         * every change to the dump, to the tag type, and to the UID, which is a view of pages 0 to 2 of that text.
+         *
+         * It runs on every keystroke and is meant to: the checker reports rather than refuses, never throws and
+         * never mutates what it was handed, whatever state the text is in mid-edit. It is fed whatever bytes the
+         * text is rather than `bodyBuf`, because a dump that is not yet the product's page count is exactly the
+         * case that has something to report.
+         *
+         * Each finding carries the page it points at as the `NN` the datasheets write a page number as, or as an
+         * empty string for one that is about the dump as a whole.
+         */
+        const findings = computed(() => {
+          const buf = toBodyBuf(ss.body)
+          const found = _.isNil(buf) ? [BODY_NOT_HEX_FINDING] : ChameleonUltra.mfuDumpToFindings({ body: buf, tagType: ss.tagType })
+          return _.map(found, finding => ({ ...finding, pageHex: _.isNil(finding.page) ? '' : toHexByte(finding.page) }))
+        })
+        // error-level findings mark the dump text invalid
+        const bodyHasError = computed(() => _.some(findings.value, { level: MfuDumpFindingLevel.ERROR }))
+
+        /**
+         * The findings as one sentence, for the confirmation in front of a write — to a physical tag or to a slot
+         * alike, which is why they are worded here once rather than at each of them.
+         *
+         * The panel under the dump says the same thing while there is still time to fix it; this is the last time
+         * it is said before something is replaced.
+         */
+        function findingsSummary () {
+          const notes = _.map(findings.value, f => `[${f.level}]${f.pageHex === '' ? '' : ` page ${f.pageHex}`} ${f.message}`)
+          return notes.length === 0 ? 'Nothing was found wrong with this dump.' : `${notes.length} findings about this dump: ${notes.join(' ')}`
+        }
+
+        // UID is read from pages 0-2
+        const uidFromBody = computed(() => {
+          const buf = bodyBuf.value
+          return _.isNil(buf) ? '' : toHex(Buffer.concat([buf.subarray(0, 3), buf.subarray(4, 8)]))
+        })
+        // the edit field, which the user may leave half-typed; the dump stays the only stored copy
+        const uid = ref('')
+        const uidValid = computed(() => isValidUid(uid.value))
+        watch(uidFromBody, hex => {
+          if (hex !== '' && _.toUpper(uid.value) !== hex) uid.value = hex
+        }, { immediate: true })
+
+        /**
+         * Write the edited UID back through the SDK generator, which recomputes both check bytes and leaves the rest of
+         * page 2 alone. Bound to the input event rather than to a watcher on `uid`, so that editing the dump text
+         * updates the field without the field turning around and rewriting the bytes the user just typed.
+         */
+        function onUidInput (evt) {
+          uid.value = evt.target.value
+          const buf = bodyBuf.value
+          if (_.isNil(buf) || !uidValid.value) return
+          const next = Buffer.from(buf)
+          ChameleonUltra.mfuGenUidPages({ body: next, uid: Buffer.from(uid.value, 'hex') })
+          ss.body = toBodyHex(next)
+        }
+
+        /**
+         * Sets the tearing flag at `addr` to the canonical raised or clear byte — the only two states a checkbox
+         * can choose between, and the same two `isTearingRaised` tests for.
+         */
+        function setTearingRaised (addr, raised) {
+          ss.counters[addr].tearing = toHexByte(raised ? MFU_TEARING_RAISED : MFU_TEARING_NONE)
+        }
+
+        // cfg pages, one per line
+        const cfgPages = computed(() => cfgPagesOf(ss.tagType))
+        const cfgHex = computed(() => {
+          const [buf, pages] = [bodyBuf.value, cfgPages.value]
+          if (_.isNil(buf) || _.isNil(pages)) return ''
+          return _.map(_.range(pages.from, pages.to), page => toHex(buf.subarray(page * BYTES_PER_MFU_PAGE, (page + 1) * BYTES_PER_MFU_PAGE))).join(' ')
+        })
+        /** Why there is nothing to show, shown where the bytes would be — a product with no configuration reads differently from a dump that cannot be decoded yet. */
+        const cfgNote = computed(() => {
+          if (_.isNil(cfgPages.value)) return `A ${tagTypeName.value} configures nothing: it has lock bytes and an OTP page, and no key anywhere.`
+          if (_.isNil(bodyBuf.value)) return `The dump must be all ${pageCount.value} pages of a ${tagTypeName.value} before its configuration can be read.`
+          return ''
+        })
+
+        // modal options follow the tag type it was opened for
+        const cfgIsTdes = computed(() => isTdesCfg(cfgEdit.tagType))
+        const cfgHasMirror = computed(() => _.includes(MFU_MIRROR_TAG_TYPES, cfgEdit.tagType))
+        const cfgHasNfcCnt = computed(() => _.includes(MFU_NFC_COUNTER_TAG_TYPES, cfgEdit.tagType))
+        const cfgHasStrgMod = computed(() => _.includes(MFU_STRG_MOD_TAG_TYPES, cfgEdit.tagType))
+        // no NFC counter: only UID mirror is offered
+        const cfgMirrorModes = computed(() => {
+          const modes = cfgHasNfcCnt.value
+            ? [MfuMirrorMode.OFF, MfuMirrorMode.UID, MfuMirrorMode.COUNTER, MfuMirrorMode.UID_COUNTER]
+            : [MfuMirrorMode.OFF, MfuMirrorMode.UID]
+          // always include the decoded mode among the options
+          const mode = cfgEdit.form.mirrorMode
+          return _.isNil(mode) ? modes : _.union(modes, [mode])
+        })
+        const cfgKeyBytes = computed(() => cfgIsTdes.value ? BYTES_PER_MFU_TDES_KEY : BYTES_PER_MFU_KEY)
+        const cfgEditPages = computed(() => {
+          const pages = cfgPagesOf(cfgEdit.tagType)
+          return _.isNil(pages) ? '' : `${toHexByte(pages.from)} to ${toHexByte(pages.to - 1)}`
+        })
+        const cfgAuth0Note = computed(() => cfgIsTdes.value
+          ? `AUTH0, the first page authentication is required to reach. ${toHexByte(pageCountOf(cfgEdit.tagType))} — one past the last page, and what a tag that has never been personalised holds — disables memory protection.`
+          : `AUTH0, the first page PWD_AUTH is required to reach. Anything past the last page ${toHexByte(pageCountOf(cfgEdit.tagType) - 1)} of a ${TAG_TYPE_NAMES[cfgEdit.tagType]} disables password protection, and FF is the value that says so on purpose.`)
+        const cfgProtNote = computed(() => cfgIsTdes.value
+          ? 'AUTH1: off protects only writing from auth0 on, on protects reading as well. The page stores the inverse of that, which is why this is the field to read rather than the byte.'
+          : 'PROT: off protects only writing from auth0 on, on protects reading as well.')
+        const cfgKeyNote = computed(() => cfgIsTdes.value
+          ? 'The 3DES key across its four key pages, in the byte order those pages store — which is not the order the tag is authenticated with. A real tag never reads them back, it answers all zeros, so what a dump holds depends on where it came from.'
+          : 'The PWD page. A real tag never reads it back — it answers all zeros — so what a dump holds depends on where it came from.')
+        /**
+         * Which fields of the modal are hex text and how many bytes each must be. Nothing else in it can be typed
+         * wrong: a select cannot hold a value it was not offered, and a switch is a boolean either way. Both the
+         * marking of a field and the offer of Apply read this, so a length is stated once.
+         */
+        const cfgHexFields = computed(() => cfgIsTdes.value
+          ? { auth0: 1, key: BYTES_PER_MFU_TDES_KEY }
+          : { auth0: 1, key: BYTES_PER_MFU_KEY, mirrorPage: 1, pack: BYTES_PER_MFU_PACK })
+        const cfgFieldValid = name => isHex(cfgEdit.form[name], cfgHexFields.value[name])
+        const cfgEditValid = computed(() => _.every(_.keys(cfgHexFields.value), cfgFieldValid))
+
+        /**
+         * Read the configuration pages as named fields, and write back through the SDK codec that owns those bytes so
+         * that changing one setting is never bit arithmetic. Which codec is the tag type's own: Ultralight C keeps a
+         * field set of its own in pages of its own, and the other seven share the configuration-page layout.
+         */
+        async function btnEditCfg () {
+          try {
+            // same wording as the dump's read-only reasons
+            if (cfgNote.value !== '') throw new Error(cfgNote.value)
+            const body = bodyBuf.value
+            const tagType = ss.tagType
+            const isTdes = isTdesCfg(tagType)
+            const cfg = isTdes
+              ? ChameleonUltra.mfuDumpToTdesCfg({ body, tagType })
+              : ChameleonUltra.mfuDumpToCfg({ body, tagType })
+            Object.assign(cfgEdit, { form: cfgToForm(cfg, tagType), tagType })
+            const modalEl = cfgEditModalRef.value
+            const modal = Modal.getOrCreateInstance(modalEl)
+            // any close other than Apply resolves `undefined`
+            const applied = await new Promise(resolve => {
+              cfgEdit.cb = resolve
+              modalEl.addEventListener('hidden.bs.modal', () => { resolve() }, { once: true })
+              modal.show()
+            })
+            modal.hide()
+            await nextTick()
+            cfgEdit.cb = null
+            if (_.isNil(applied)) return
+            const next = cfgFromForm(applied, tagType)
+            ss.body = toBodyHex(isTdes
+              ? ChameleonUltra.mfuDumpFromTdesCfg({ body, cfg: next, tagType })
+              : ChameleonUltra.mfuDumpFromCfg({ body, cfg: next, tagType }))
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Edit failed', text: err.message })
+          }
+        }
+
+        /** Everything the tag keeps outside its pages, blank until a file, a tag or a slot answers for it. */
+        function tagInfoReset () {
+          Object.assign(ss, { atqa: '', counters: _.times(3, () => ({ counter: '', tearing: '' })), sak: '', signature: '', version: '' })
+        }
+
+        /**
+         * Fill Tag Info from what a dump file carried, and from nothing else: a field the file said nothing about is
+         * left blank rather than kept from whatever was imported before it, since a stale answer reads as this tag's.
+         */
+        function tagInfoFromFile (resp) {
+          tagInfoReset()
+          for (const field of ['atqa', 'sak', 'signature', 'version']) if (Buffer.isBuffer(resp[field])) ss[field] = toHex(resp[field])
+          // pm3 JSON may omit single counters or tearing flags
+          _.forEach(resp.counters ?? [], ({ counter, tearing } = {}, addr) => {
+            if (_.isFinite(counter)) ss.counters[addr].counter = counter
+            if (_.isFinite(tearing)) ss.counters[addr].tearing = toHex(Buffer.of(tearing))
+          })
+        }
+
+        /**
+         * Fill Tag Info from what the tag itself answers, and from nothing else: a command it will not answer
+         * leaves its field blank rather than keeping what the last tag or the last file said.
+         *
+         * Which of these a product has at all comes from the SDK's own feature table, so a field blank because
+         * the chip has no such thing is never asked for in the first place — an original MIFARE Ultralight has
+         * no version, no signature and no counter, and asking it three times would only mean three refusals.
+         */
+        async function tagInfoFromTag (opts) {
+          const { antiColl, key, tagType } = opts
+          const ultra1 = ultra.value
+          const catchErr = err => { logError(err) }
+          tagInfoReset()
+          ss.atqa = toHex(antiColl.atqa)
+          ss.sak = toHex(antiColl.sak)
+          const feature = MfuTagFeatureByTagType.get(tagType)
+          if (_.isNil(feature)) return
+          if (feature.hasVersion) {
+            const version = await ultra1.mfuGetVersion().catch(catchErr)
+            if (Buffer.isBuffer(version)) ss.version = toHex(version)
+          }
+          if (feature.hasSignature) {
+            const signature = await ultra1.mfuReadSignature().catch(catchErr)
+            if (Buffer.isBuffer(signature)) ss.signature = toHex(signature)
+          }
+          for (const addr of feature.counterAddrs) {
+            // only the counter is behind NFC_CNT_PWD_PROT
+            const counter = await ultra1.mfuReadCounter({ addr, key }).catch(catchErr)
+            if (_.isFinite(counter)) ss.counters[addr].counter = counter
+            const tearing = await ultra1.mfuReadTearing({ addr }).catch(catchErr)
+            if (_.isFinite(tearing)) ss.counters[addr].tearing = toHex(Buffer.of(tearing))
+          }
+        }
+
+        /**
+         * Fill Tag Info from what the slot answers, and from nothing else: a command the device will not answer
+         * leaves its field blank rather than keeping what the last file, tag or slot said.
+         *
+         * Which of these a product has at all comes from the same feature table reading a physical tag uses, so a
+         * field the chip has no such thing for is never asked for — an original MIFARE Ultralight has no version,
+         * no signature and no counter, and a slot emulating one answers for none of them.
+         *
+         * The anti-collision record comes back to the caller rather than into a field of its own: the ATQA and SAK
+         * in it are Tag Info, but the UID beside them is not — the page's UID is the dump's pages 00 to 02, and
+         * what the slot answers a reader with is the caller's to compare against that.
+         */
+        async function tagInfoFromSlot (tagType) {
+          const ultra1 = ultra.value
+          const catchErr = err => { logError(err) }
+          tagInfoReset()
+          const antiColl = await ultra1.cmdHf14aGetAntiCollData().catch(catchErr)
+          if (!_.isNil(antiColl)) Object.assign(ss, { atqa: toHex(antiColl.atqa), sak: toHex(antiColl.sak) })
+          const feature = MfuTagFeatureByTagType.get(tagType)
+          if (_.isNil(feature)) return antiColl
+          if (feature.hasVersion) {
+            const version = await ultra1.cmdMfuGetEmuVersion().catch(catchErr)
+            if (Buffer.isBuffer(version)) ss.version = toHex(version)
+          }
+          if (feature.hasSignature) {
+            const signature = await ultra1.cmdMfuGetEmuSignature().catch(catchErr)
+            if (Buffer.isBuffer(signature)) ss.signature = toHex(signature)
+          }
+          for (const [index, addr] of feature.counterAddrs.entries()) { // the slot counts from 0
+            // emulator `tearing` is unreliable on current firmware; take the counter only (#278)
+            const { counter } = await ultra1.cmdMfuGetEmuCounter(index).catch(catchErr) ?? {}
+            if (_.isFinite(counter)) ss.counters[addr].counter = counter
+          }
+          return antiColl
+        }
+
+        /**
+         * The configuration of a tag as its own pages report it, or `null` when nothing that was read can answer
+         * for it — a product with no configuration pages, or a read the tag cut short before them.
+         *
+         * It is decoded out of pages the tag really answered and never out of the padding behind them, which is
+         * why the page count is checked before the bytes are: a partial dump padded to the product's length
+         * decodes an `AUTHLIM` of `0` from bytes nobody read, and `0` is exactly the value that lets the key list
+         * run unasked. The `ACCESS` page — the second of the four — is the last one anything here needs.
+         */
+        function cfgFromPagesRead (body, tagType) {
+          const firstCfgPage = MfuFirstCfgPageByTagType.get(tagType) ?? 0
+          if (firstCfgPage === 0 || body.length / BYTES_PER_MFU_PAGE < firstCfgPage + 2) return null
+          return ChameleonUltra.mfuDumpToCfg({ body: padToDumpLen(body, tagType), tagType })
+        }
+
+        /**
+         * Whether the tag keeps its counters behind the same key its pages can be behind. This is the one thing a
+         * dump that read whole can still be missing: `NFC_CNT_PWD_PROT` gates `READ_CNT` without protecting a
+         * single page, so how far the read got says nothing about whether a key was needed.
+         */
+        function isCounterBehindKey (body, tagType) {
+          const feature = MfuTagFeatureByTagType.get(tagType)
+          if ((feature?.counterAddrs?.length ?? 0) === 0) return false
+          return cfgFromPagesRead(body, tagType)?.nfcCntPwdProt ?? false
+        }
+
+        /**
+         * The configuration of the tag on the antenna, read from its own configuration pages — `null` for a
+         * product that has none, and for a tag that would not answer for them.
+         *
+         * A write asks the tag rather than the dump, because what protects the tag about to be written is the
+         * tag's `AUTH0` and what a failed key costs is the tag's `AUTHLIM`; the dump in the page is what those
+         * are about to become. Two pages of the four would do, but a `READ` answers four at a time and the
+         * configuration block is exactly that, so this is one command either way.
+         *
+         * A tag that refuses them comes back as `null` rather than as zeros, which is what keeps an `AUTHLIM`
+         * nobody read from reading as the `0` that lets the key list run unasked.
+         */
+        async function readTagCfg (tagType, key) {
+          const firstCfgPage = MfuFirstCfgPageByTagType.get(tagType) ?? 0
+          if (firstCfgPage === 0) return null
+          const pages = await ultra.value.mfuReadPages({ key, start: firstCfgPage }).catch(err => { logError(err) })
+          if (!Buffer.isBuffer(pages) || pages.length < MFU_CFG_PAGES * BYTES_PER_MFU_PAGE) return null
+          // only pages actually read are trusted
+          const body = new Buffer(pageCountOf(tagType) * BYTES_PER_MFU_PAGE)
+          pages.copy(body, firstCfgPage * BYTES_PER_MFU_PAGE)
+          return ChameleonUltra.mfuDumpToCfg({ body, tagType })
+        }
+
+        /**
+         * The key that reaches what the tag is holding back, and the one sentence saying how that went — a read
+         * reports why it stopped where it did and a write why it could not reach a page, not only how far each
+         * got. `key` is absent when none was tried or none of them worked.
+         *
+         * Trying keys costs something no other tag family on this device charges. `AUTHLIM` is not a rate limit:
+         * once that many `PWD_AUTH` attempts have failed the tag refuses every further one permanently, and no
+         * key ever opens it again. So the list is run unasked only when the tag's own `AUTHLIM` reads as `0` —
+         * the guard proxmark3 applies before its own attempts — and otherwise only after the user has been told
+         * how many are left and said yes.
+         *
+         * `cfg` is the tag's own configuration and never the dump's, since what the tag permits is the tag's to
+         * say. A `null` there is an `AUTHLIM` nobody read, which is not the same as one that read as `0` — and
+         * `0` is exactly the value that would let the list run against a tag it could destroy.
+         */
+        async function findTagKey (opts) {
+          const { cfg, tagType } = opts
+          if ((MfuFirstCfgPageByTagType.get(tagType) ?? 0) === 0) {
+            return {
+              note: isTdesCfg(tagType)
+                ? 'A MIFARE Ultralight C authenticates with a 16 bytes 3DES key rather than with PWD_AUTH, which this device\'s firmware does not implement, so no key was tried.'
+                : `A ${TAG_TYPE_NAMES[tagType]} has no PWD_AUTH at all, so nothing on it is behind a key and none was tried.`,
+            }
+          }
+          const keys = ChameleonUltra.mfuKeysFromDict(ss.keys)
+          if (keys.length === 0) return { note: 'The key list holds no key, so none was tried.' }
+          const authlim = cfg?.authlim ?? null
+          if (authlim !== 0) {
+            // AUTHLIM caps remaining attempts; unread means no cap
+            const remaining = _.isNil(authlim)
+              ? 'The ACCESS page that holds AUTHLIM was not read off this tag, so how many attempts remain cannot be known at all — it could be as few as one.'
+              : `At most ${authlim} attempts remain: that is all this tag permits, and it will not say how many have already failed.`
+            const msg1 = `${remaining} AUTHLIM is not a rate limit — once it is reached the tag refuses every PWD_AUTH for good and no key ever opens it again. Try ${keys.length} keys anyway?`
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return { note: 'No key was tried, so whatever the tag keeps behind one stays out of reach.' }
+          }
+          for (const [i, key] of keys.entries()) {
+            showLoading({ text: `Trying key ${i + 1} of ${keys.length}` })
+            // one attempt per key; failures count toward AUTHLIM
+            const pack = await ultra.value.mfuAuth({ key }).catch(err => {
+              if (!ultra.value.isConnected()) throw err
+              logError(err)
+            })
+            if (_.isNil(pack)) continue
+            return { key, note: `Key ${toHex(key)} authenticated, and the tag answered PACK ${toHex(pack)}.` }
+          }
+          return { note: `None of the ${keys.length} keys authenticated.` }
+        }
+
+        /** Ask which product, over exactly the tag types the caller allows. Resolves to `undefined` when the user picks none. */
+        async function pickTagType (title, tagTypes) {
+          const modalEl = tagTypePickerModalRef.value
+          const modal = Modal.getOrCreateInstance(modalEl)
+          Object.assign(tagTypePicker, { tagTypes, title })
+          const tagType = await new Promise(resolve => {
+            tagTypePicker.cb = resolve
+            modalEl.addEventListener('hidden.bs.modal', () => { resolve() }, { once: true })
+            modal.show()
+          })
+          modal.hide()
+          await nextTick()
+          tagTypePicker.cb = null
+          return tagType
+        }
+
+        /**
+         * Which of the nine tag types to read this physical tag into: the product it identified itself as, or —
+         * when that is a product this page has no tag type for — the one the user names, offered from those a
+         * dump of its page count could be.
+         */
+        async function pickReadTagType (nxpType) {
+          const tagType = TAG_TYPE_BY_NXP_MFU_TYPE[nxpType]
+          if (!_.isNil(tagType)) return { tagType }
+          // a product whose page count is unknown narrows nothing, so every tag type stays on offer
+          const sameSize = _.filter(MFU_TAG_TYPES, t => pageCountOf(t) === MfuMaxPage.get(nxpType))
+          // the one NxpMfuType with no name of its own is the one that says nothing was identified
+          const name = NxpMfuTypeName.get(nxpType)
+          const title = _.isNil(name) ? 'Read this unidentified tag as?' : `Read a ${name} as?`
+          const picked = await pickTagType(title, sameSize.length > 0 ? sameSize : MFU_TAG_TYPES)
+          if (_.isNil(picked)) throw new Error('No tag type selected')
+          // READ wraps past the last page, so a full read doesn't confirm the product
+          return {
+            tagType: picked,
+            note: `This tag identified itself as ${name ?? 'nothing this device recognises'}, so ${TAG_TYPE_NAMES[picked]} is what you named rather than what it is. Past its real last page a tag answers its first pages again instead of refusing, so check the end of the dump.`,
+          }
+        }
+
+        /**
+         * The tag's pages for as far as it will answer, and the key that reached whatever it held back.
+         *
+         * This is the one read path: reading a tag into the page and comparing a tag against the dump both go
+         * through it, so the key list, the failed-authentication guard and the second pass over the pages the tag
+         * held back are one of each rather than two that can drift apart.
+         *
+         * What comes back stops where the tag stopped answering, at whatever length that was. Padding it up to the
+         * product is the caller's, because how far the tag got is what the caller has to keep saying afterwards.
+         *
+         * `wantsCounters` is reading's alone: a dump that read in full can still need a key for the counters
+         * beside it, and a comparison against the dump never looks at those.
+         */
+        async function readTagBody (opts) {
+          const { tagType, wantsCounters = false } = opts
+          const ultra1 = ultra.value
+          const dumpPageCount = pageCountOf(tagType)
+          // the pages read in a row from `start`
+          const readPages = async (start, key) => {
+            const { data, success } = await ultra1.mfuReadDump({ end: dumpPageCount, key, start })
+            const failed = success.indexOf(false)
+            return data.subarray(0, (failed < 0 ? success.length : failed) * BYTES_PER_MFU_PAGE)
+          }
+          showLoading({ text: `Reading up to ${dumpPageCount} pages` })
+          let body = await readPages(0)
+          const isPagesShort = () => body.length < dumpPageCount * BYTES_PER_MFU_PAGE
+          // try keys for withheld pages and protected counters
+          const { key, note: keyNote } = isPagesShort() || (wantsCounters && isCounterBehindKey(body, tagType))
+            ? await findTagKey({ cfg: cfgFromPagesRead(body, tagType), tagType })
+            : {}
+          if (!_.isNil(key) && isPagesShort()) {
+            showLoading({ text: 'Reading the pages the tag held back' })
+            const start = body.length / BYTES_PER_MFU_PAGE
+            body = Buffer.concat([body, await readPages(start, key)])
+          }
+          return { body, key, keyNote }
+        }
+
+        /**
+         * Read what is really on the tag into the page: its pages for as far as it will answer, and whichever
+         * Tag Info fields it has a command for.
+         *
+         * Reading stops where the tag stops answering rather than at a length decided in advance, and how far it
+         * got is kept in `pagesRead` — what is padded behind that is never shown as pages that read as zero.
+         */
+        async function btnReadTag () {
+          try {
+            // identify before the spinner so its modal keeps focus
+            const ultra1 = ultra.value
+            const antiColl = _.first(await ultra1.cmdHf14aScan())
+            if (_.isNil(antiColl)) throw new Error('Tag not found')
+            const { note: tagTypeNote, tagType } = await pickReadTagType(await ultra1.mfuDetectTagType())
+            const dumpPageCount = pageCountOf(tagType)
+
+            const { body, key, keyNote } = await readTagBody({ tagType, wantsCounters: true })
+
+            showLoading({ text: 'Reading what the tag keeps outside its pages' })
+            await tagInfoFromTag({ antiColl, key, tagType })
+            await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+
+            // `pagesRead` marks the padded tail
+            const pagesRead = body.length / BYTES_PER_MFU_PAGE
+            ss.tagType = tagType
+            ss.body = toBodyHex(padToDumpLen(body, tagType))
+            ss.pagesRead = pagesRead
+            // read from a tag: no import info
+            ss.importFormats = []
+            const isPartial = pagesRead < dumpPageCount
+            const pagesSummary = isPartial
+              ? `The tag answered ${pagesRead} of its ${dumpPageCount} pages and held back the rest, which was padded here rather than read as zero.`
+              : `All ${dumpPageCount} pages were read.`
+            await swalFire({
+              icon: isPartial ? 'warning' : 'success',
+              title: isPartial ? 'Read partly' : 'Read success',
+              text: _.compact([`Read as a ${TAG_TYPE_NAMES[tagType]}.`, pagesSummary, keyNote, tagTypeNote]).join(' '),
+            })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Read failed', text: err.message })
+          }
+        }
+
+        /**
+         * Write the dump to the tag on the antenna, touching only what was asked for.
+         *
+         * Ordinary user memory is all a write touches until a group is selected, and every page that will be
+         * written — and every page that will not, with the reason — goes into a confirmation together with what is
+         * wrong with the dump, because the last thing seen before an irreversible write should be that. Afterwards
+         * it says which pages went down and which did not, so "it worked" and "the tag refused half of it" are not
+         * the same sentence.
+         *
+         * Page 2 is why this reads the tag before writing it. Its second check byte and internal byte belong to
+         * the UID while the static lock bytes beside them do not, and a write is a whole page — so when one of
+         * those two groups is selected without the other, the half that was not selected is read back off the tag
+         * and kept. A read-back that cannot be had is a page 2 the SDK leaves out of the plan entirely rather than
+         * guessing at. The rule is applied whether or not this tag looks like a magic one, since a physical tag's
+         * magic status is not knowable before writing it.
+         *
+         * Which pages are written and what bytes each of them gets is the SDK's answer and nothing is added to it
+         * here: this reads the tag, executes the plan page by page, and reports.
+         */
+        async function btnWriteTag () {
+          try {
+            const body = bodyBuf.value
+            if (_.isNil(body)) throw new Error(`The dump must be all ${pageCount.value} pages of a ${tagTypeName.value} before it can be written.`)
+            const tagType = ss.tagType
+            const dumpPageCount = pageCountOf(tagType)
+            const groups = { ...ss.writeGroups }
+            const ultra1 = ultra.value
+
+            showLoading({ text: 'Looking at the tag before writing it' })
+            const antiColl = _.first(await ultra1.cmdHf14aScan())
+            if (_.isNil(antiColl)) throw new Error('Tag not found')
+
+            // auth is needed only if a written page is at/above the tag's AUTH0; unreadable AUTH0 means all
+            let tagCfg = await readTagCfg(tagType)
+            const auth0Of = cfg => tagType === TagType.MF0_ICU1 ? dumpPageCount : cfg?.auth0 ?? 0
+            // page set doesn't depend on the page 2 read-back
+            const planned = ChameleonUltra.mfuDumpToWritePlan({ body, tagType, ...groups }).pages
+            const { key, note: keyNote } = _.some(planned, ({ page }) => page >= auth0Of(tagCfg))
+              ? await findTagKey({ cfg: tagCfg, tagType })
+              : {}
+            // the key reveals the tag's real AUTH0
+            if (!_.isNil(key) && _.isNil(tagCfg)) tagCfg = await readTagCfg(tagType, key)
+            const auth0 = auth0Of(tagCfg)
+
+            // unselected half of page 2 comes from the tag
+            let tagPage2, page2Note
+            if (groups.uidPages !== groups.oneWayPages) {
+              showLoading({ text: `Reading page ${toHexByte(MFU_STRADDLE_PAGE)} back off the tag` })
+              const read = await ultra1.mfuReadPages({ key, start: MFU_STRADDLE_PAGE }).catch(err => {
+                logError(err)
+                page2Note = `The tag would not answer for page ${toHexByte(MFU_STRADDLE_PAGE)}: ${err.message}`
+              })
+              if (Buffer.isBuffer(read) && read.length >= BYTES_PER_MFU_PAGE) tagPage2 = read.subarray(0, BYTES_PER_MFU_PAGE)
+            }
+            const plan = ChameleonUltra.mfuDumpToWritePlan({ body, tagPage2, tagType, ...groups })
+
+            const selected = _.compact(_.map(WRITE_GROUPS, ([name, label]) => groups[name] ? label : null))
+            const planSummary = `${plan.pages.length} of the ${dumpPageCount} pages of this ${TAG_TYPE_NAMES[tagType]} will be written: ordinary user memory${selected.length > 0 ? `, ${selected.join(', ')}` : ' and nothing else'} — pages ${toPageRanges(_.map(plan.pages, 'page'))}.`
+            // warn before writing padded pages
+            const paddedPages = _.map(_.filter(plan.pages, ({ page }) => page >= ss.pagesRead), 'page')
+            const paddingNote = paddedPages.length === 0
+              ? ''
+              : `Only ${ss.pagesRead} of these ${dumpPageCount} pages ever came from a tag or a file; ${paddedPages.length} of the pages about to be written are the padding behind that — pages ${toPageRanges(paddedPages)} — and they will go down as zeros.`
+            // every sentence about this tag rather than about the plan, said the same way wherever it is said
+            const tagNotes = _.compact([..._.map(plan.skipped, 'message'), page2Note, paddingNote, keyNote])
+            if (plan.pages.length === 0) {
+              await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+              await swalFire({ icon: 'warning', title: 'Nothing to write', text: [planSummary, ...tagNotes].join(' ') })
+              return
+            }
+            // warn before changing the UID
+            const tagUidHex = toHex(antiColl.uid)
+            const uidNote = groups.uidPages && tagUidHex !== uidFromBody.value
+              ? `This changes the UID from ${tagUidHex} to ${uidFromBody.value}. Pages 01 and ${toHexByte(MFU_STRADDLE_PAGE)} have to land together, so for the length of the write this device is told to take the tag's own check byte rather than the one it computes.`
+              : ''
+            // show findings again before an irreversible write
+            const msg1 = _.compact([planSummary, findingsSummary(), ...tagNotes, uidNote, 'Writing a tag cannot be undone. Continue?']).join(' ')
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) {
+              await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+              return
+            }
+
+            const [refused, written] = [[], []]
+            const writePlannedPages = async () => {
+              for (const [i, { data, page }] of plan.pages.entries()) {
+                showLoading({ html: `<div class="d-flex flex-column"><div class="progress mb-2"><div class="progress-bar progress-bar-striped" role="progressbar" style="width: ${i / plan.pages.length * 100}%"></div></div><div class="d-flex justify-content-between"><span>Writing pages:</span><span>${i} / ${plan.pages.length}</span></div></div>` })
+                try {
+                  // send the key only to protected pages
+                  await ultra1.mfuWritePage({ data, key: page >= auth0 ? key : undefined, start: page })
+                  written.push(page)
+                } catch (err) {
+                  // a refused page skips; a lost device aborts
+                  if (!ultra1.isConnected()) throw err
+                  logError(err)
+                  refused.push({ message: err.message, page })
+                }
+              }
+            }
+            // UID writes break BCC mid-plan; ignore BCC for the whole write
+            await (groups.uidPages
+              ? ultra1.hf14aWithSettings({ bcc: Hf14aBccMode.BLOCK0 }, writePlannedPages)
+              : writePlannedPages())
+            await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+
+            const isWhole = refused.length === 0 && plan.skipped.length === 0
+            await swalFire({
+              icon: isWhole ? 'success' : 'warning',
+              title: isWhole ? 'Write success' : 'Wrote partly',
+              text: _.compact([
+                `Wrote ${written.length} of the ${plan.pages.length} pages planned: pages ${toPageRanges(written)}.`,
+                refused.length > 0 && `The tag refused ${refused.length}: ${_.map(refused, ({ message, page }) => `page ${toHexByte(page)} — ${message}`).join('; ')}.`,
+                ...tagNotes,
+              ]).join(' '),
+            })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Write failed', text: err.message })
+          }
+        }
+
+        /**
+         * Compare the tag on the antenna against the dump, and write nothing at all.
+         *
+         * It answers what a write cannot: whether this tag already holds what the dump holds — including a tag
+         * nobody has just written, which is the more common way to ask it. So every page of the dump is compared
+         * rather than only the pages a write would have touched, and the tag is read through the same path Read
+         * goes through, key list and failed-authentication guard included.
+         *
+         * Two kinds of page hold nothing to compare, and neither is a mismatch: one the tag would not answer for,
+         * and one holding the key, which a tag answers as zeros however it was written. Both are said as being out
+         * of reach rather than counted as differing, so a protected tag never reads as a mismatched one.
+         *
+         * The dump's own padding is not a third kind. It is compared like every other page, because comparing the
+         * whole dump is the point and `pagesRead` is a count that hand-editing the dump can leave stale — what it
+         * knows is said beside the result instead of being allowed to narrow the comparison.
+         *
+         * The product read is the dump's own, since the dump is what the tag is being compared against — what the
+         * tag says it is, is reported beside the result rather than obeyed.
+         */
+        async function btnVerifyTag () {
+          try {
+            const body = bodyBuf.value
+            if (_.isNil(body)) throw new Error(`The dump must be all ${pageCount.value} pages of a ${tagTypeName.value} before a tag can be compared against it.`)
+            const tagType = ss.tagType
+            const dumpPageCount = pageCountOf(tagType)
+            const ultra1 = ultra.value
+
+            showLoading({ text: 'Looking at the tag' })
+            if (_.isNil(_.first(await ultra1.cmdHf14aScan()))) throw new Error('Tag not found')
+            const nxpType = await ultra1.mfuDetectTagType()
+            const { body: tagBody, keyNote } = await readTagBody({ tagType })
+            await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+
+            const tagPagesRead = tagBody.length / BYTES_PER_MFU_PAGE
+            const keyPageSet = new Set(keyPagesOf(tagType))
+            const [differing, keyPages, unread] = [[], [], []]
+            for (const page of _.range(dumpPageCount)) {
+              // withheld pages are unknown, not different
+              if (page >= tagPagesRead) { unread.push(page); continue }
+              // key pages read back as zeros
+              if (keyPageSet.has(page)) { keyPages.push(page); continue }
+              const from = page * BYTES_PER_MFU_PAGE
+              const to = from + BYTES_PER_MFU_PAGE
+              if (!tagBody.subarray(from, to).equals(body.subarray(from, to))) differing.push(page)
+            }
+            const compared = dumpPageCount - unread.length - keyPages.length
+            // padding is compared too; `pagesRead` is reported beside the result
+            const paddedDiffering = _.filter(differing, page => page >= ss.pagesRead)
+
+            // a tag type mismatch explains many differences
+            const tagTypeNote = TAG_TYPE_BY_NXP_MFU_TYPE[nxpType] === tagType
+              ? ''
+              : `This tag identified itself as ${NxpMfuTypeName.get(nxpType) ?? 'nothing this device recognises'} rather than as the ${TAG_TYPE_NAMES[tagType]} the dump is of, and was read as one anyway.`
+            // nothing compared is neither match nor mismatch
+            const isSame = compared > 0 && differing.length === 0
+            const isWhole = isSame && unread.length === 0 && keyPages.length === 0
+            await swalFire({
+              icon: isSame ? 'success' : 'warning',
+              title: compared === 0 ? 'Nothing compared' : (isSame ? (isWhole ? 'Tag matches' : 'Matches as far as compared') : 'Tag differs'),
+              text: _.compact([
+                compared === 0
+                  ? 'Not one page of the dump could be held against this tag.'
+                  : (differing.length === 0
+                      ? `All ${compared} pages compared hold the same bytes on the tag as in the dump.`
+                      : `${differing.length} of the ${compared} pages compared differ: pages ${toPageRanges(differing)}.`),
+                unread.length > 0 && `The tag would not answer for ${unread.length} pages — pages ${toPageRanges(unread)} — so nothing was compared there. They are out of reach, not different.`,
+                keyPages.length > 0 && `Pages ${toPageRanges(keyPages)} hold the key, which a tag answers as zeros however it was written, so they were left out rather than counted as differing.`,
+                paddedDiffering.length > 0 && `Only ${ss.pagesRead} of these ${dumpPageCount} pages ever came from a tag or a file; pages ${toPageRanges(paddedDiffering)} of the differences are against the padding behind that, which went in as zeros.`,
+                keyNote,
+                tagTypeNote,
+                'Nothing was written to the tag.',
+              ]).join(' '),
+            })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Verify failed', text: err.message })
+          }
+        }
+
+        async function btnResetKeys () {
+          const msg1 = 'The key list will be REPLACED by the well-known keys. Continue?'
+          if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+          ss.keys = WELL_KNOWN_KEYS
+        }
+
+        async function btnImportDump () {
+          try {
+            const file = await new Promise(resolve => {
+              dumpImport.cb = resolve
+              const inputEl = dumpImportInputRef.value
+              inputEl.value = ''
+              inputEl.click()
+            })
+            if (_.isNil(file)) throw new Error('No file selected')
+            if (file.size > 1e6) throw new Error(`File size too large: ${file.size} bytes`)
+            // detect format from content; extensions lie
+            const resp = ChameleonUltra.mfuDumpFromFile(new Buffer(await file.arrayBuffer()))
+            const pagesInFile = resp.body.length / BYTES_PER_MFU_PAGE
+            let tagType = resp.tagType
+            if (_.isNil(tagType)) {
+              // ambiguous product: let the user pick from those the file fits
+              const possible = resp.possibleTagTypes.length > 0 ? resp.possibleTagTypes : _.filter(MFU_TAG_TYPES, t => pageCountOf(t) >= pagesInFile)
+              if (possible.length === 0) throw new Error(`the file holds ${pagesInFile} pages, more than any product this device can emulate`)
+              tagType = await pickTagType('Which product is this dump of?', possible)
+              if (_.isNil(tagType)) throw new Error('No tag type selected')
+            }
+            const dumpPageCount = pageCountOf(tagType)
+            // say the padding out loud
+            if (pagesInFile > dumpPageCount) throw new Error(`the file holds ${pagesInFile} pages, more than the ${dumpPageCount} pages of a ${TAG_TYPE_NAMES[tagType]}`)
+            // `pagesRead` marks the padded tail
+            tagInfoFromFile(resp)
+            ss.tagType = tagType
+            ss.body = toBodyHex(padToDumpLen(resp.body, tagType))
+            ss.pagesRead = resp.pagesRead
+            // the format detection reports the reading it took first, so that is what the record leads with
+            ss.importFormats = [resp.format, ..._.without(resp.possibleFormats, resp.format)]
+            const pagesSummary = resp.pagesRead < dumpPageCount
+              ? `Only ${resp.pagesRead} of ${dumpPageCount} pages came from the file; the rest was padded here, not read as zero.`
+              : `All ${dumpPageCount} pages came from the file.`
+            await swalFire({
+              icon: 'success',
+              title: 'Import success',
+              text: `${importedAsSummary(ss.importFormats)} Read into a ${TAG_TYPE_NAMES[tagType]}. ${pagesSummary}`,
+            })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Import failed', text: err.message })
+          }
+        }
+
+        /**
+         * Everything the Tag Info section holds, in the shapes an exporter and the emulator both take it in. A field
+         * nobody has answered for is left out rather than sent as zeros, which is what each format writes for a tag
+         * that could not answer the command behind it anyway — and what leaves a slot holding the value its own
+         * factory reset put there. A field that is neither empty nor what it must be throws with its own name, so a
+         * half-typed signature stops the export rather than being quietly dropped from every file.
+         */
+        function tagInfoValues () {
+          const hexOrFail = (field, len) => {
+            const hex = ss[field]
+            if (!isHexOrEmpty(hex, len)) throw new Error(`${field} must be ${len} bytes of hex, or empty`)
+            return hex === '' ? undefined : Buffer.from(hex, 'hex')
+          }
+          const counters = _.map(ss.counters, ({ counter, tearing }, addr) => {
+            if (!isCounterOrEmpty(counter)) throw new Error(`counter${addr} must be a 24-bit unsigned integer, or empty`)
+            if (!isHexOrEmpty(tearing, 1)) throw new Error(`the tearing flag of counter${addr} must be 1 byte of hex, or empty`)
+            return { counter: counter === '' ? undefined : counter, tearing: tearing === '' ? undefined : Buffer.from(tearing, 'hex')[0] }
+          })
+          return { atqa: hexOrFail('atqa', 2), counters, sak: hexOrFail('sak', 1), signature: hexOrFail('signature', 32), version: hexOrFail('version', 8) }
+        }
+
+        /**
+         * One entry of the export dialog. `content` is the bytes of the file, or `null` for a format this dump
+         * cannot be written as — that entry is named after the format instead of after a file, carries `note` as
+         * the reason, and has no href, which is what the dialog shows disabled.
+         */
+        function dumpExportItem (format, content, note = DUMP_FORMAT_EXPORTS[format].note) {
+          if (_.isNil(content)) return { download: null, format, href: null, name: _.upperFirst(DUMP_FORMAT_NAMES[format]), note }
+          const name = DUMP_FORMAT_EXPORTS[format].filename(uidFromBody.value)
+          return { download: name, format, href: URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' })), name, note }
+        }
+
+        async function btnExportDump () {
+          try {
+            const body = bodyBuf.value
+            if (_.isNil(body)) throw new Error(`The dump must be all ${pageCount.value} pages of a ${tagTypeName.value} before it can be exported.`)
+            const { atqa, counters, sak, signature, version } = tagInfoValues()
+            const tagType = ss.tagType
+            // both pm3 forms share one set of options
+            const pm3 = { body, counters, signature, version }
+            // raw sits beside pm3 bin so the two aren't confused
+            const items = [
+              dumpExportItem(MfuDumpFormat.PM3_JSON, JSON.stringify(ChameleonUltra.mfuDumpToPm3Json(pm3), null, 2)),
+              dumpExportItem(MfuDumpFormat.PM3_BIN, ChameleonUltra.mfuDumpToPm3Bin(pm3)),
+              dumpExportItem(MfuDumpFormat.RAW, body),
+              // unanswered fields are omitted, not zeroed
+              dumpExportItem(MfuDumpFormat.EML, ChameleonUltra.mfuDumpToEml({ body, signature, version })),
+              // Flipper disabled with a reason when the product has no name
+              MfuFlipperNameByTagType.has(tagType)
+                ? dumpExportItem(MfuDumpFormat.FLIPPER, ChameleonUltra.mfuDumpToFlipper({ atqa, body, counters, pagesRead: ss.pagesRead, sak, signature, tagType, version }))
+                : dumpExportItem(MfuDumpFormat.FLIPPER, null, `A Flipper Zero has no name for ${tagTypeName.value}, so a .nfc file could not say what this dump is. Every other format here carries it.`),
+            ]
+            // the dialog no longer offers the previous export, and its object URLs outlive the page otherwise
+            for (const item of dumpExport.items) if (!_.isNil(item.href)) URL.revokeObjectURL(item.href)
+            dumpExport.items = items
+            await nextTick() // wait for DOM update
+            Modal.getOrCreateInstance(dumpExportModalRef.value).show()
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Export failed', text: err.message })
+          }
+        }
+
+        async function btnEditTagType () {
+          try {
+            const tagType = await pickTagType('Change tagType', MFU_TAG_TYPES)
+            if (_.isNil(tagType) || tagType === ss.tagType) return
+            // replace, don't pad or truncate
+            const msg1 = `The dump and the Tag Info will be REPLACED by a blank ${TAG_TYPE_NAMES[tagType]}, keeping only the UID. Continue?`
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+            // take the UID from the dump before the tag type changes
+            const uidHex = uidFromBody.value
+            // blank dump: drop the old product's answers
+            tagInfoReset()
+            ss.tagType = tagType
+            ss.body = genBlankBodyHex(tagType, uidHex)
+            // generated dump: all pages real, no import info
+            ss.importFormats = []
+            ss.pagesRead = pageCountOf(tagType)
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Change failed', text: err.message })
+          }
+        }
+
+        /**
+         * Which of the nine tag types the HF half of a slot is emulating, or a refusal naming what it holds instead.
+         *
+         * Asked before anything else a slot is loaded with, since every command after it is about a MIFARE
+         * Ultralight / NTAG slot: a slot holding a MIFARE Classic would refuse them one at a time, and the reason
+         * belongs at the top rather than in the middle.
+         */
+        async function slotMfuTagType (slot) {
+          const slotInfo = await ultra.value.cmdSlotGetInfo()
+          const tagType = slotInfo[slot]?.hfTagType
+          if (_.includes(MFU_TAG_TYPES, tagType)) return tagType
+          const held = tagType === TagType.UNDEFINED || _.isNil(tagType) ? 'nothing' : (TagType[tagType] ?? tagType)
+          throw new Error(`The HF half of slot ${slot + 1} is emulating ${held}, which is not one of the nine MIFARE Ultralight / NTAG products this page is about. Emulate would make it one.`)
+        }
+
+        /**
+         * Bring the whole of a slot into the page: its dump, its Tag Info, and the four settings that say how it
+         * behaves on a reader's field.
+         *
+         * That is a command apiece and several of them, composed here rather than behind an SDK method, because
+         * none of it is a pure function and none of it can be checked without the device on the other end.
+         *
+         * A slot the emulator holds fewer pages of than the product has is padded up to the product and said so by
+         * `pagesRead`, exactly as a physical tag that stopped answering is. The shortfall is a MIFARE Ultralight C
+         * one and the SDK's own dump composite absorbs it, so nothing here knows which product it applies to.
+         */
+        async function btnEmuLoad () {
+          try {
+            const { slot } = ss
+            const ultra1 = ultra.value
+            showLoading({ text: `Loading slot ${slot + 1}` })
+            await ultra1.cmdSlotSetActive(slot)
+            const tagType = await slotMfuTagType(slot)
+            const dumpPageCount = pageCountOf(tagType)
+
+            ss.name = await ultra1.cmdSlotGetFreqName(slot, FreqType.HF) ?? ''
+            // one command for the three settings
+            const { detection, uid: magic, write } = await ultra1.cmdMfuGetEmuSettings()
+            Object.assign(ss, { detection: _.toInteger(detection), magic: _.toInteger(magic), write })
+
+            showLoading({ text: 'Reading what the slot keeps outside its pages' })
+            const antiColl = await tagInfoFromSlot(tagType)
+
+            showLoading({ text: `Reading up to ${dumpPageCount} pages` })
+            // page size tells how much of the dump is real
+            const pagesRead = Math.min(await ultra1.cmdMfuGetEmuPageSize(), dumpPageCount)
+            ss.tagType = tagType
+            ss.body = toBodyHex(await ultra1.mfuReadEmuDump())
+            ss.pagesRead = pagesRead
+            // read from a slot: no import info
+            ss.importFormats = []
+
+            const isPartial = pagesRead < dumpPageCount
+            // the anti-collision UID may differ from pages 0-2
+            const slotUidHex = _.isNil(antiColl) ? '' : toHex(antiColl.uid)
+            await swalFire({
+              icon: isPartial ? 'warning' : 'success',
+              title: isPartial ? 'Loaded partly' : 'Load success',
+              text: _.compact([
+                `Loaded slot ${slot + 1} as a ${TAG_TYPE_NAMES[tagType]}.`,
+                isPartial
+                  ? `The emulator holds ${pagesRead} of the ${dumpPageCount} pages of this product, so the rest was padded here rather than read as zero.`
+                  : `All ${dumpPageCount} pages were read.`,
+                slotUidHex !== '' && slotUidHex !== uidFromBody.value && `This slot answers a reader with UID ${slotUidHex} while its pages hold ${uidFromBody.value}. The page shows the pages', and Emulate would set the slot's to it.`,
+              ]).join(' '),
+            })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Load failed', text: err.message })
+          }
+        }
+
+        /**
+         * Put the whole of the page on a slot: the dump, the Tag Info the chip keeps outside its pages, and the four
+         * settings.
+         *
+         * The slot is reset to a factory tag of the page's product first, so what ends up there is the page's state
+         * and never half of it over half of what was there before. That is what the confirmation is about, and the
+         * findings go into it for the same reason they go in front of a physical write: it is the last time they
+         * are said.
+         *
+         * The UID is set from the dump's pages 00 to 02 rather than left alone, because the emulator answers a
+         * reader out of its own anti-collision record — writing the dump alone would leave the slot answering the
+         * UID its factory reset put there while its pages held another.
+         */
+        async function btnEmuWrite () {
+          try {
+            const body = bodyBuf.value
+            if (_.isNil(body)) throw new Error(`The dump must be all ${pageCount.value} pages of a ${tagTypeName.value} before it can be emulated.`)
+            const tagInfo = tagInfoValues()
+            const { name, slot, tagType } = ss
+            const nameLen = Buffer.from(name).length
+            if (nameLen > MAX_SLOT_NAME_BYTES) throw new Error(`The slot name is ${nameLen} bytes, more than the ${MAX_SLOT_NAME_BYTES} bytes a slot holds.`)
+            const dumpPageCount = pageCountOf(tagType)
+            const feature = MfuTagFeatureByTagType.get(tagType)
+            const ultra1 = ultra.value
+
+            showLoading({ text: 'Looking at the slot' })
+            const slotName = await ultra1.cmdSlotGetFreqName(slot, FreqType.HF) ?? '(no name)'
+            // warn about fields this product can't store
+            const leftOut = _.compact([
+              !feature.hasVersion && ss.version !== '' && 'version',
+              !feature.hasSignature && ss.signature !== '' && 'signature',
+              ..._.map(ss.counters, ({ counter, tearing }, addr) => !_.includes(feature.counterAddrs, addr) && (counter !== '' || tearing !== '') && `counter${addr}`),
+            ])
+            const leftOutNote = leftOut.length === 0 ? '' : `A ${TAG_TYPE_NAMES[tagType]} has no ${leftOut.join(', ')}, so what the Tag Info holds for ${leftOut.length > 1 ? 'those' : 'that'} is left out.`
+            const msg1 = _.compact([
+              `Slot ${slot + 1} "${slotName}" will be REPLACED by this dump as a ${TAG_TYPE_NAMES[tagType]}, and whatever it holds now is gone.`,
+              findingsSummary(),
+              leftOutNote,
+              'Continue?',
+            ]).join(' ')
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+
+            showLoading({ text: `Emulating on slot ${slot + 1}` })
+            await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+            // factory reset first so nothing old survives
+            await ultra1.slotChangeTagTypeAndActive(slot, tagType)
+            await (nameLen > 0 ? ultra1.cmdSlotSetFreqName(slot, FreqType.HF, name) : ultra1.cmdSlotDeleteFreqName(slot, FreqType.HF))
+            await ultra1.cmdMfuSetEmuMagicMode(ss.magic)
+            await ultra1.cmdMfuSetEmuDetectionEnable(ss.detection)
+            await ultra1.cmdMfuSetEmuWriteMode(ss.write)
+
+            // keep the factory ATQA/SAK for unanswered fields
+            const antiColl = await ultra1.cmdHf14aGetAntiCollData()
+            if (_.isNil(antiColl)) throw new Error('The slot answered nothing for its anti-collision data, so the UID it emulates could not be set.')
+            await ultra1.cmdHf14aSetAntiCollData({
+              atqa: tagInfo.atqa ?? antiColl.atqa,
+              ats: antiColl.ats,
+              sak: tagInfo.sak ?? antiColl.sak,
+              uid: Buffer.from(uidFromBody.value, 'hex'),
+            })
+            if (feature.hasVersion && !_.isNil(tagInfo.version)) await ultra1.cmdMfuSetEmuVersion(tagInfo.version)
+            if (feature.hasSignature && !_.isNil(tagInfo.signature)) await ultra1.cmdMfuSetEmuSignature(tagInfo.signature)
+            const tearingCleared = []
+            for (const [index, addr] of feature.counterAddrs.entries()) { // the slot counts from 0
+              const { counter, tearing } = tagInfo.counters[addr]
+              if (_.isNil(counter) && _.isNil(tearing)) continue
+              // the device can only clear tearing flags; warn about non-BD values
+              if (!_.isNil(tearing) && tearing !== MFU_TEARING_NONE) tearingCleared.push(`counter${addr}`)
+              await ultra1.cmdMfuSetEmuCounter({ addr: index, counter: counter ?? 0, resetTearing: true })
+            }
+
+            showLoading({ text: `Writing ${dumpPageCount} pages` })
+            // name what the write truncates
+            const emuPageCount = Math.min(await ultra1.cmdMfuGetEmuPageSize(), dumpPageCount)
+            await ultra1.mfuWriteEmuDump(body)
+            await ultra1.cmdSlotSaveSettings()
+
+            const isPartial = emuPageCount < dumpPageCount
+            const isWhole = !isPartial && tearingCleared.length === 0 && leftOut.length === 0
+            await swalFire({
+              icon: isWhole ? 'success' : 'warning',
+              title: isWhole ? 'Emulate success' : 'Emulating partly',
+              text: _.compact([
+                `Slot ${slot + 1} is emulating this dump as a ${TAG_TYPE_NAMES[tagType]}.`,
+                isPartial && `The emulator holds ${emuPageCount} of the ${dumpPageCount} pages of this product, so pages ${toPageRanges(_.range(emuPageCount, dumpPageCount))} were dropped rather than written.`,
+                tearingCleared.length > 0 && `The tearing flag of ${tearingCleared.join(', ')} is not the ${toHexByte(MFU_TEARING_NONE)} that says no tearing event, and the device can only clear a tearing flag rather than raise one, so ${tearingCleared.length > 1 ? 'they' : 'it'} went on clear.`,
+                leftOutNote,
+              ]).join(' '),
+            })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Emulate failed', text: err.message })
+          }
+        }
+
+        /**
+         * Put the HF half of a slot back to a factory tag of the page's product.
+         *
+         * Nothing on the page changes: this is about the slot, and what it held is gone rather than moved here. The
+         * product is the page's own rather than whatever the slot holds now, so that resetting and emulating leave
+         * the slot the same kind of thing.
+         */
+        async function btnEmuReset () {
+          try {
+            const { slot, tagType } = ss
+            const ultra1 = ultra.value
+            showLoading({ text: 'Looking at the slot' })
+            const slotName = await ultra1.cmdSlotGetFreqName(slot, FreqType.HF) ?? '(no name)'
+            const msg1 = `The HF half of slot ${slot + 1} "${slotName}" will be RESET to a factory ${TAG_TYPE_NAMES[tagType]}, and whatever it holds now is gone. Its name and this page are left as they are. Continue?`
+            if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
+            showLoading({ text: `Resetting slot ${slot + 1}` })
+            await ultra1.cmdChangeDeviceMode(DeviceMode.TAG)
+            await ultra1.slotChangeTagTypeAndActive(slot, tagType)
+            await swalFire({ icon: 'success', title: 'Reset success', text: `Slot ${slot + 1} is a factory ${TAG_TYPE_NAMES[tagType]}. Nothing on this page was changed.` })
+          } catch (err) {
+            logError(err)
+            await swalFire({ icon: 'error', title: 'Reset failed', text: err.message })
+          }
+        }
+
+        return {
+          btnAdapterTips,
+          btnEditCfg,
+          btnEditTagType,
+          btnEmuLoad,
+          btnEmuReset,
+          btnEmuWrite,
+          btnExportDump,
+          btnImportDump,
+          btnReadTag,
+          btnResetKeys,
+          btnVerifyTag,
+          btnWriteTag,
+          bodyHasError,
+          cfgAuth0Note,
+          cfgEdit,
+          cfgEditPages,
+          cfgEditValid,
+          cfgFieldValid,
+          cfgHasMirror,
+          cfgHasNfcCnt,
+          cfgHasStrgMod,
+          cfgHex,
+          cfgIsTdes,
+          cfgKeyBytes,
+          cfgKeyNote,
+          cfgMirrorModes,
+          cfgNote,
+          cfgProtNote,
+          dumpExport,
+          dumpImport,
+          findings,
+          importedAs,
+          isCounterOrEmpty,
+          isHexOrEmpty,
+          isTearingRaised,
+          isValidKeys,
+          ls,
+          mfuDumpFindingLevel: MfuDumpFindingLevel,
+          mfuMaxPage: MfuMaxPage,
+          mfuMirrorModeNames: MFU_MIRROR_MODE_NAMES,
+          onUidInput,
+          pageCount,
+          setTearingRaised,
+          ss,
+          tagTypeName,
+          tagTypeNames: TAG_TYPE_NAMES,
+          tagTypePicker,
+          uid,
+          uidValid,
+          ultra,
+        }
+      },
+    }).mount('#app')

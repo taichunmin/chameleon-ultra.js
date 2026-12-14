@@ -1,8 +1,16 @@
+import { Buffer } from '@taichunmin/buffer'
 import * as _ from 'lodash-es'
-import { type ValueOf } from 'type-fest'
-import { type EnumLike } from './types'
+import { type EnumLike, type MfuTagFeature } from './types'
 
 export const BYTES_PER_MF1_KEY = 6
+/** The length of a MIFARE Ultralight / NTAG `PWD_AUTH` key, in bytes. */
+export const BYTES_PER_MFU_KEY = 4
+/** The length of the acknowledge a MIFARE Ultralight / NTAG answers a successful `PWD_AUTH` with, in bytes. */
+export const BYTES_PER_MFU_PACK = 2
+/** The length of a MIFARE Ultralight C 3DES key, in bytes. */
+export const BYTES_PER_MFU_TDES_KEY = 16
+/** The length of a MIFARE Ultralight / NTAG UID, in bytes. Every emulable type has a double size UID. */
+export const BYTES_PER_MFU_UID = 7
 
 export enum AnimationMode {
   FULL = 0,
@@ -462,7 +470,9 @@ export enum MfuCmd {
   FAST_READ = 0x3A,
   GET_VERSION = 0x60,
   INCR_CNT = 0xA5,
-  /** 3DES Authentication for MF0ICU2 */
+  /**
+   * 3DES Authentication for MF0ICU2. Known issue of MIFARE Ultralight C ([#252](https://github.com/taichunmin/chameleon-ultra.js/issues/252)).
+   */
   TDES_AUTH = 0x1A,
   PWD_AUTH = 0x1B,
   READ = 0x30,
@@ -470,6 +480,86 @@ export enum MfuCmd {
   READ_SIG = 0x3C,
   VCSL = 0x4B,
   WRITE = 0xA2,
+}
+
+/**
+ * What {@link ChameleonUltra.mfuDumpToFindings} found in a dump, one stable code per thing it looks at. The code is what a caller matches on; the message beside it is for a human and its wording is not a contract.
+ *
+ * {@link MfuDumpFindingCode.BODY_INVALID | `BODY_INVALID`}, {@link MfuDumpFindingCode.TAG_TYPE_INVALID | `TAG_TYPE_INVALID`}, {@link MfuDumpFindingCode.TAG_TYPE_UNRESOLVED | `TAG_TYPE_UNRESOLVED`} and {@link MfuDumpFindingCode.PAGE_COUNT | `PAGE_COUNT`} say the report itself is limited: what was handed in is not a dump, or not one of a product that can be reasoned about. The rest are about the dump's own content, and each names the datasheet field it comes from.
+ *
+ * A code absent from a report means only that nothing was found — for a product that has no such field at all, nothing is looked at and nothing is reported, which is why {@link MfuFirstCfgPageByTagType}, {@link MfuDynLockPagesPerBitByTagType} and {@link MfuCcByTagType} decide what runs.
+ */
+export enum MfuDumpFindingCode {
+  /** Bit 5 of the `ACCESS` byte is set, which every datasheet of this family reserves as RFUI. */
+  ACCESS_RFUI_SET = 'accessRfuiSet',
+  /** `AUTH0` is past the product's last page but is not the `0xFF` that means "deliberately disabled", so password protection is off by what reads as a typo. */
+  AUTH0_PAST_LAST_PAGE = 'auth0PastLastPage',
+  /** `AUTHLIM` is not `0`, so the tag stops accepting `PWD_AUTH` for good once that many attempts have failed. */
+  AUTHLIM_SET = 'authlimSet',
+  /** Block-locking bits are set, freezing lock bits rather than locking a page. */
+  BLOCK_LOCK_SET = 'blockLockSet',
+  /** What was given is not a `Buffer` of whole `4 bytes` pages, so it is not a dump at all. */
+  BODY_INVALID = 'bodyInvalid',
+  /** Page `3` holds a Capability Container that is not the one the product ships ({@link MfuCcByTagType}), so a reader would size its NDEF data area from a value that does not fit. */
+  CC_MISMATCH = 'ccMismatch',
+  /** `CFGLCK` is set. Writing it is irreversible on every product that has it. */
+  CFGLCK_SET = 'cfglckSet',
+  /** A check byte does not match the UID beside it, which breaks anti-collision and stops the tag answering a reader at all. */
+  CHECK_BYTE = 'checkByte',
+  /** The page where the product keeps its key is all zeros, which is what a real tag answers in place of its key rather than a key anyone chose. */
+  KEY_PAGE_ZERO = 'keyPageZero',
+  /** One shape of lock bytes marks pages read-only. Setting a lock bit is irreversible on every product of this family. */
+  LOCKED_PAGES = 'lockedPages',
+  /** `NFC_CNT_EN` is set on a product with no NFC counter for it to enable, where the bit does nothing. */
+  NFC_COUNTER_ABSENT = 'nfcCounterAbsent',
+  /** The dump is not the page count of the product it is for, or — with no tag type given — of any product this device can emulate. */
+  PAGE_COUNT = 'pageCount',
+  /** The tag type given is not one this device can emulate, so nothing product-specific was looked at. */
+  TAG_TYPE_INVALID = 'tagTypeInvalid',
+  /** No tag type was given and the page count belongs to two products, so nothing product-specific was looked at. The report is not a clean bill of health — pass the tag type to get one. */
+  TAG_TYPE_UNRESOLVED = 'tagTypeUnresolved',
+}
+
+/** How much a {@link MfuDumpFindingCode} matters. Neither level refuses anything — {@link ChameleonUltra.mfuDumpToFindings} reports and the caller decides. */
+export enum MfuDumpFindingLevel {
+  /** The dump contradicts itself or the product it claims to be, and writing it produces a tag that misbehaves. */
+  ERROR = 'error',
+  /** The dump is coherent, but writing it does something permanent or something other than what it looks like. */
+  WARNING = 'warning',
+}
+
+/**
+ * Why {@link ChameleonUltra.mfuDumpToWritePlan} left a page out of a plan that a group selection asked for, one stable code per reason. The code is what a caller matches on; the message beside it is for a human and its wording is not a contract.
+ *
+ * Every one of them means the same thing about the write: that part of it does not happen. Nothing here is recoverable by the planner — it plans what it can establish and never guesses about a page whose write cannot be taken back.
+ */
+export enum MfuWritePlanSkipCode {
+  /** What was given is not a `Buffer` of the tag type's dump length, so it is not a dump of that product and nothing was planned. */
+  BODY_INVALID = 'bodyInvalid',
+  /** A group was selected that the product has no pages for — {@link TagType.MF0_ICU1 | `MF0_ICU1`}'s configuration pages, which it does not have. The rest of the plan is unaffected; this exists so that ticking a box is never a silent no-op. */
+  GROUP_ABSENT = 'groupAbsent',
+  /** Page 2 has to be composed from both the dump and the tag, and no `4 bytes` read-back of it was supplied. The two halves of that page belong to different groups and a write is a whole page, so writing it would have applied a group the caller did not select. */
+  PAGE_2_NO_READ_BACK = 'page2NoReadBack',
+  /** The tag type given is not one this device can emulate, so its pages could not be grouped and nothing was planned. */
+  TAG_TYPE_INVALID = 'tagTypeInvalid',
+}
+
+/**
+ * The dump file formats {@link ChameleonUltra.mfuDumpFromFile} tells apart, each named after the codec pair that reads and writes it.
+ *
+ * Four of them are somebody's file format, and each has a codec of its own. {@link MfuDumpFormat.RAW | `RAW`} is not: it is the page data with nothing in front of it and nothing behind it, which is what the official CLI writes to any file it was not told to write as hex. It needs no codec — a dump *is* that — and exists here only as something detection can conclude.
+ */
+export enum MfuDumpFormat {
+  /** The hex text of the official CLI's `hf mfu eload` and `esave`, read by {@link ChameleonUltra.mfuDumpFromEml}. */
+  EML = 'eml',
+  /** The `.nfc` file of a [Flipper Zero](https://github.com/flipperdevices/flipperzero-firmware), read by {@link ChameleonUltra.mfuDumpFromFlipper}. */
+  FLIPPER = 'flipper',
+  /** The binary file of [proxmark3](https://github.com/RfidResearchGroup/proxmark3)'s `hf mfu dump`, read by {@link ChameleonUltra.mfuDumpFromPm3Bin}. */
+  PM3_BIN = 'pm3Bin',
+  /** The JSON file of [proxmark3](https://github.com/RfidResearchGroup/proxmark3)'s `hf mfu dump`, read by {@link ChameleonUltra.mfuDumpFromPm3Json}. */
+  PM3_JSON = 'pm3Json',
+  /** The page data of a dump and nothing else, with no prefix in front of it. */
+  RAW = 'raw',
 }
 
 export enum MfuEmuWriteMode {
@@ -483,6 +573,26 @@ export enum MfuEmuWriteMode {
   SHADOW = 3,
   /** Shadow requested, will be changed to SHADOW and stored to ROM */
   SHADOW_REQ = 4,
+}
+
+/**
+ * What a MIFARE Ultralight EV1 / NTAG mirrors into its user memory as ASCII, the `MIRROR_CONF` field in the first configuration page.
+ *
+ * The mirror is assembled while the tag is read, so it never occupies the pages it appears in — writing to them still stores what you wrote. Where it appears is the mirror page and mirror byte, which {@link ChameleonUltra.mfuDumpToCfg} decodes alongside this.
+ *
+ * Only the NTAG family mirrors anything: the two MIFARE Ultralight EV1 types have no ASCII mirror at all, and {@link TagType.NTAG_210 | `NTAG_210`} and {@link TagType.NTAG_212 | `NTAG_212`} have no NFC counter to mirror, which leaves them {@link MfuMirrorMode.OFF | `OFF`} and {@link MfuMirrorMode.UID | `UID`}. A product that mirrors nothing still stores the bits, so they decode either way.
+ *
+ * @see [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) §8.5.5 "ASCII mirror function", and [`is_ntag()` | RfidResearchGroup/ChameleonUltra](https://github.com/RfidResearchGroup/ChameleonUltra/blob/3d1ffe9b4744c22b594d4c11997851eaabeea3d7/firmware/application/src/rfid/nfctag/hf/nfc_mf0_ntag.c#L276), which is what gates the emulator's own mirroring.
+ */
+export enum MfuMirrorMode {
+  /** Nothing is mirrored. */
+  OFF = 0,
+  /** The `7 bytes` UID, as `14 bytes` of ASCII hex. */
+  UID = 1,
+  /** The NFC counter, as `6 bytes` of ASCII hex. */
+  COUNTER = 2,
+  /** The UID, an `x` separator and the NFC counter, `21 bytes` in all. */
+  UID_COUNTER = 3,
 }
 
 export enum NxpMfuType {
@@ -637,9 +747,14 @@ export function createIsEnum <T extends EnumLike> (e: T): (val: any) => val is T
   return (val: any): val is T[keyof T] => ev.has(val)
 }
 
-export function createIsValueOfArr <T extends readonly any[]> (arr: T): (val: any) => val is ValueOf<T> {
+/**
+ * Narrow to one of `arr`'s elements.
+ *
+ * The narrowed type is `T[number]`, **not** `ValueOf<T>`: on a tuple, `ValueOf` resolves to `T[keyof T]`, which drags in `length` and every `Array` method alongside the elements. That union is wide enough to still satisfy most call sites, so the mistake stays invisible until a narrowed value is passed somewhere that wants the element type itself.
+ */
+export function createIsValueOfArr <T extends readonly any[]> (arr: T): (val: any) => val is T[number] {
   const set = new Set(arr)
-  return (val: any): val is ValueOf<T> => set.has(val)
+  return (val: any): val is T[number] => set.has(val)
 }
 
 export const isAnimationMode = /* @__PURE__ */ createIsEnum(AnimationMode)
@@ -660,6 +775,7 @@ export const isMf1KeyType = /* @__PURE__ */ createIsEnum(Mf1KeyType)
 export const isMf1PrngType = /* @__PURE__ */ createIsEnum(Mf1PrngType)
 export const isMf1VblockOperator = /* @__PURE__ */ createIsEnum(Mf1VblockOperator)
 export const isMfuEmuWriteMode = /* @__PURE__ */ createIsEnum(MfuEmuWriteMode)
+export const isMfuMirrorMode = /* @__PURE__ */ createIsEnum(MfuMirrorMode)
 export const isSlot = /* @__PURE__ */ createIsEnum(Slot)
 export const isTagType = /* @__PURE__ */ createIsEnum(TagType)
 export const isUltraResCode = /* @__PURE__ */ createIsEnum(UltraResCode)
@@ -813,7 +929,9 @@ export const MfuVerToNxpMfuType = /* @__PURE__ */ new Map([
 ])
 
 /**
- * Get the maximum page number of a specific mifare ultralight tag type.
+ * Get the page count of a MIFARE Ultralight / NTAG product, keyed by either the {@link TagType} the device emulates or the {@link NxpMfuType} identified on the antenna. Both give the same count for the same product.
+ *
+ * Values are a count of pages, not the number of the last page, so a dump is this count × 4 bytes. For how many pages the emulator holds, ask {@link ChameleonUltra.cmdMfuGetEmuPageSize}.
  */
 export const MfuMaxPage = /* @__PURE__ */ new Map<NxpMfuType | TagType, number>([
   [NxpMfuType.FUDAN_UL, 0x10],
@@ -852,6 +970,208 @@ export const MfuMaxPage = /* @__PURE__ */ new Map<NxpMfuType | TagType, number>(
   [TagType.NTAG_213, 0x2D],
   [TagType.NTAG_215, 0x87],
   [TagType.NTAG_216, 0xE7],
+])
+
+/**
+ * The NFC Forum Type 2 Tag Capability Container that fits a MIFARE Ultralight / NTAG product, keyed by the {@link TagType} the device emulates.
+ *
+ * `E1 10 <MLEN> 00`, where `MLEN` is the NDEF data area size in units of 8 bytes. `MLEN` is **not** computable from the page count — NXP ships NTAG215 and NTAG216 announcing slightly less than their user memory — so every value here is transcribed rather than derived.
+ *
+ * The five NTAG values are the delivery state from their datasheets ([NTAG210/212](https://www.nxp.com/docs/en/data-sheet/NTAG210_212.pdf) §8.5.6, [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) §8.5.6), so {@link ChameleonUltra.mfuGenBlankDump} writes them by default. The four Ultralight types have **no** Capability Container at delivery — page 3 leaves the factory as a blank OTP area — so their values are what you would write to NDEF-format one, covering that type's user memory: 48 bytes for {@link TagType.MF0_ICU1} and {@link TagType.MF0_UL11}, 128 for {@link TagType.MF0_UL21}, 144 for {@link TagType.MF0_ICU2}.
+ *
+ * Do not mutate the returned `Buffer`; copy it first.
+ */
+export const MfuCcByTagType = /* @__PURE__ */ new Map<TagType, Buffer>([
+  [TagType.MF0_ICU1, Buffer.from('E1100600', 'hex')],
+  [TagType.MF0_ICU2, Buffer.from('E1101200', 'hex')],
+  [TagType.MF0_UL11, Buffer.from('E1100600', 'hex')],
+  [TagType.MF0_UL21, Buffer.from('E1101000', 'hex')],
+  [TagType.NTAG_210, Buffer.from('E1100600', 'hex')],
+  [TagType.NTAG_212, Buffer.from('E1101000', 'hex')],
+  [TagType.NTAG_213, Buffer.from('E1101200', 'hex')],
+  [TagType.NTAG_215, Buffer.from('E1103E00', 'hex')],
+  [TagType.NTAG_216, Buffer.from('E1106D00', 'hex')],
+])
+
+/**
+ * The `PWD_AUTH` key in the PWD page of a MIFARE Ultralight EV1 / NTAG that has never been personalised.
+ *
+ * Do not mutate this `Buffer`; copy it first.
+ *
+ * @see [MF0ULX1](https://www.nxp.com/docs/en/data-sheet/MF0ULX1.pdf) Table 8 and [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) Table 11.
+ */
+export const MfuDefaultKey = /* @__PURE__ */ Buffer.from('FFFFFFFF', 'hex')
+
+/**
+ * The key acknowledge in the PACK page of a MIFARE Ultralight EV1 / NTAG that has never been personalised.
+ *
+ * Do not mutate this `Buffer`; copy it first.
+ *
+ * @see [MF0ULX1](https://www.nxp.com/docs/en/data-sheet/MF0ULX1.pdf) Table 8 and [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) Table 11.
+ */
+export const MfuDefaultPack = /* @__PURE__ */ Buffer.from('0000', 'hex')
+
+/** @deprecated Renamed, Use {@link MfuDefaultPack | `MfuDefaultPack`} instead. */
+export const MfuDefaultKeyAck = MfuDefaultPack
+
+/**
+ * The 3DES key in the key pages of a MIFARE Ultralight C that has never been personalised, in the byte order those pages store.
+ *
+ * The cipher authenticates with the other byte order, {@link ChameleonUltra.mfuTdesKeySwapEndianness} of this. Tools differ over which of the two they call "the key", so check before pasting one in: proxmark3's `hf mfu` takes this page order and swaps it internally, and its own default key list holds this same value.
+ *
+ * Do not mutate this `Buffer`; copy it first.
+ *
+ * @see [MF0ICU2](https://www.nxp.com/docs/en/data-sheet/MF0ICU2.pdf) §7.5.10 "Initial memory configuration", Table 13.
+ */
+export const MfuDefaultTdesKey = /* @__PURE__ */ Buffer.from('BREAKMEIFYOUCAN!', 'ascii')
+
+/**
+ * The UID the device's own factory reset writes into a MIFARE Ultralight / NTAG slot, and the one {@link ChameleonUltra.mfuGenBlankDump} generates from unless told otherwise.
+ *
+ * Do not mutate this `Buffer`; copy it first.
+ *
+ * @see [`nfc_tag_mf0_ntag_data_factory()` | RfidResearchGroup/ChameleonUltra](https://github.com/RfidResearchGroup/ChameleonUltra/blob/3d1ffe9b4744c22b594d4c11997851eaabeea3d7/firmware/application/src/rfid/nfctag/hf/nfc_mf0_ntag.c#L1200)
+ */
+export const MfuDefaultUid = /* @__PURE__ */ Buffer.from('046895FA5C6480', 'hex')
+
+/**
+ * What pages 3 to 5 of a MIFARE Ultralight / NTAG product hold when it leaves the factory, keyed by the {@link TagType} the device emulates: its Capability Container followed by an empty NDEF message TLV.
+ *
+ * Only the NTAG family ships NDEF-initialised, so only those five have an entry. The four MIFARE Ultralight types leave the factory with page 3 a blank OTP area and their user memory undefined, which is what an absent entry means here — not that we failed to look it up.
+ *
+ * A reader needs both halves to call a tag NDEF-formatted: a Capability Container alone, with no TLV behind it, reads as an unformatted tag. That is why this covers three pages rather than just the container in {@link MfuCcByTagType}.
+ *
+ * Do not mutate the returned `Buffer`; copy it first.
+ *
+ * @see [NTAG210/212](https://www.nxp.com/docs/en/data-sheet/NTAG210_212.pdf) §8.5.6 "Memory content at delivery" and [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) §8.5.6 "Memory content at delivery".
+ */
+export const MfuDeliveryPagesByTagType = /* @__PURE__ */ new Map<TagType, Buffer>([
+  [TagType.NTAG_210, Buffer.from('E11006000300FE0000000000', 'hex')],
+  [TagType.NTAG_212, Buffer.from('E11010000103900A340300FE', 'hex')],
+  [TagType.NTAG_213, Buffer.from('E11012000103A00C340300FE', 'hex')],
+  [TagType.NTAG_215, Buffer.from('E1103E000300FE0000000000', 'hex')],
+  [TagType.NTAG_216, Buffer.from('E1106D000300FE0000000000', 'hex')],
+])
+
+/**
+ * The page the four configuration pages of a MIFARE Ultralight / NTAG product start at, keyed by the {@link TagType} the device emulates. They run `MIRROR`/`MOD` and `AUTH0`, then `ACCESS`, then the PWD page, then the PACK page.
+ *
+ * `0` means the tag type has no such block — page 0 is never a valid first configuration page, and this is the firmware's own convention. It does not mean the tag type is unconfigurable: {@link TagType.MF0_ICU2 | `MF0_ICU2`} keeps `AUTH0` and `AUTH1` in pages `0x2A` and `0x2B`, laid out differently and deliberately outside this table. `undefined` means the tag type is not a MIFARE Ultralight / NTAG one we can emulate.
+ *
+ * @see [`get_first_cfg_page_by_tag_type()` | RfidResearchGroup/ChameleonUltra](https://github.com/RfidResearchGroup/ChameleonUltra/blob/3d1ffe9b4744c22b594d4c11997851eaabeea3d7/firmware/application/src/rfid/nfctag/hf/nfc_mf0_ntag.c#L228)
+ */
+export const MfuFirstCfgPageByTagType = /* @__PURE__ */ new Map<TagType, number>([
+  [TagType.MF0_ICU1, 0],
+  [TagType.MF0_ICU2, 0],
+  [TagType.MF0_UL11, 0x10],
+  [TagType.MF0_UL21, 0x25],
+  [TagType.NTAG_210, 0x10],
+  [TagType.NTAG_212, 0x25],
+  [TagType.NTAG_213, 0x29],
+  [TagType.NTAG_215, 0x83],
+  [TagType.NTAG_216, 0xE3],
+])
+
+/**
+ * How many pages one bit of the dynamic lock bytes locks, keyed by the {@link TagType} the device emulates.
+ *
+ * The dynamic lock bytes are the page below the first configuration page in {@link MfuFirstCfgPageByTagType}, and they lock the pages from `0x10` up to the page below themselves — everything the static lock bytes in page 2 cannot reach. Their first two bytes are the lock bits, least significant bit first, so bit `n` locks the pages starting at `0x10 + n × ` this value; their third byte is the block-locking bits, which freeze the lock bits rather than lock any page.
+ *
+ * No entry means the tag type has no dynamic lock bytes: the three products whose user memory ends at page `0x0F` have no pages left for them to cover, and {@link TagType.MF0_ICU2 | `MF0_ICU2`} instead has additional lock bytes of its own in page `0x28`, laid out per page group rather than at one granularity. {@link ChameleonUltra.mfuDumpToReadOnlyMap} is what reads all three shapes.
+ *
+ * @see [MF0ULX1](https://www.nxp.com/docs/en/data-sheet/MF0ULX1.pdf) §8.5.2, [NTAG210/212](https://www.nxp.com/docs/en/data-sheet/NTAG210_212.pdf) §8.5.2 and [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) §8.5.2 "Dynamic Lock Bytes".
+ */
+export const MfuDynLockPagesPerBitByTagType = /* @__PURE__ */ new Map<TagType, number>([
+  [TagType.MF0_UL21, 2],
+  [TagType.NTAG_212, 2],
+  [TagType.NTAG_213, 2],
+  [TagType.NTAG_215, 16],
+  [TagType.NTAG_216, 16],
+])
+
+/**
+ * Every {@link MfuDumpFormat} a filename extension could name, keyed by the **lowercased extension** with no leading dot.
+ *
+ * This is a hint and never an answer. {@link ChameleonUltra.mfuDumpFromFile} consults it only when the bytes themselves match more than one format, and only to pick among the formats those bytes already allow — an extension never overrides what a file plainly is. `.bin` names two formats and so breaks no tie on its own, which is the point: it is what both [proxmark3](https://github.com/RfidResearchGroup/proxmark3)'s prefixed dump and bare page data are written as, and that is exactly the pair a reader cannot afford to confuse. A tie it does not break is not an error — the file is imported as the first format detection tried, with the rest named in `possibleFormats`.
+ *
+ * An extension absent here says nothing, which is not the same as saying the file is wrong: the official CLI writes bare page data to whatever filename it was given.
+ */
+export const MfuDumpFormatsByFileExt = /* @__PURE__ */ new Map<string, MfuDumpFormat[]>([
+  ['bin', [MfuDumpFormat.PM3_BIN, MfuDumpFormat.RAW]],
+  ['eml', [MfuDumpFormat.EML]],
+  ['json', [MfuDumpFormat.PM3_JSON]],
+  ['nfc', [MfuDumpFormat.FLIPPER]],
+  ['txt', [MfuDumpFormat.EML]],
+])
+
+/**
+ * The name a [Flipper Zero](https://github.com/flipperdevices/flipperzero-firmware) `.nfc` file gives a MIFARE Ultralight / NTAG product, keyed by the {@link TagType} the device emulates. It is the only dump format that records which product a dump came from, which is what lets {@link ChameleonUltra.mfuDumpFromFlipper} resolve a tag type outright.
+ *
+ * Seven of the nine emulable tag types have a name there. {@link TagType.NTAG_210 | `NTAG_210`} and {@link TagType.NTAG_212 | `NTAG_212`} have none, so {@link ChameleonUltra.mfuDumpToFlipper} refuses them rather than inventing a string a Flipper Zero would refuse to load.
+ *
+ * The mapping runs the other way in {@link MfuTagTypeByFlipperName}, which is derived from this one.
+ *
+ * @see `mf_ultralight_features` in [flipperdevices/flipperzero-firmware](https://github.com/flipperdevices/flipperzero-firmware), whose `device_name` per product is what these are transcribed from. Note the spelling: their four MIFARE Ultralight names say "Mifare".
+ */
+export const MfuFlipperNameByTagType = /* @__PURE__ */ new Map<TagType, string>([
+  [TagType.MF0_ICU1, 'Mifare Ultralight'],
+  [TagType.MF0_ICU2, 'Mifare Ultralight C'],
+  [TagType.MF0_UL11, 'Mifare Ultralight 11'],
+  [TagType.MF0_UL21, 'Mifare Ultralight 21'],
+  [TagType.NTAG_213, 'NTAG213'],
+  [TagType.NTAG_215, 'NTAG215'],
+  [TagType.NTAG_216, 'NTAG216'],
+])
+
+/**
+ * The {@link TagType} this device emulates for a product a [Flipper Zero](https://github.com/flipperdevices/flipperzero-firmware) `.nfc` file names, **keyed by the lowercased name** — lowercase what you look up. Third-party firmware forks spell these names their own way, so {@link ChameleonUltra.mfuDumpFromFlipper} matches them case-insensitively and so does this table.
+ *
+ * Derived from {@link MfuFlipperNameByTagType}, so the two directions can never disagree.
+ *
+ * A name absent here is either a product this device cannot emulate — NTAG203 and the four NTAG I2C variants are the ones a Flipper Zero can write — or not a Flipper Zero product at all. Both are refused on import: a page count cannot tell the two apart, and NTAG216 and NTAG I2C 1K have the same one.
+ */
+export const MfuTagTypeByFlipperName = /* @__PURE__ */ new Map<string, TagType>(
+  Array.from(MfuFlipperNameByTagType, ([tagType, name]): [string, TagType] => [_.toLower(name), tagType]),
+)
+
+/**
+ * Which of the counters, the `GET_VERSION` response and the `READ_SIG` signature a MIFARE Ultralight / NTAG product has **at all**, keyed by the {@link TagType} the device emulates.
+ *
+ * This is what keeps `undefined` meaning only "we did not read it" everywhere else: without this table an exporter cannot tell a signature it failed to read from a tag type that has no signature, so it cannot know whether writing 32 zero bytes is faithful or fabricated.
+ *
+ * @see [`get_counter_data_by_index()`, `get_version_page_by_tag_type()` and `get_signature_page_by_tag_type()` | RfidResearchGroup/ChameleonUltra](https://github.com/RfidResearchGroup/ChameleonUltra/blob/3d1ffe9b4744c22b594d4c11997851eaabeea3d7/firmware/application/src/rfid/nfctag/hf/nfc_mf0_ntag.c#L450)
+ */
+export const MfuTagFeatureByTagType = /* @__PURE__ */ new Map<TagType, MfuTagFeature>([
+  [TagType.MF0_ICU1, { counterAddrs: [], hasSignature: false, hasVersion: false }],
+  [TagType.MF0_ICU2, { counterAddrs: [], hasSignature: false, hasVersion: false }],
+  [TagType.MF0_UL11, { counterAddrs: [0, 1, 2], hasSignature: true, hasVersion: true }],
+  [TagType.MF0_UL21, { counterAddrs: [0, 1, 2], hasSignature: true, hasVersion: true }],
+  [TagType.NTAG_210, { counterAddrs: [], hasSignature: true, hasVersion: true }],
+  [TagType.NTAG_212, { counterAddrs: [], hasSignature: true, hasVersion: true }],
+  [TagType.NTAG_213, { counterAddrs: [2], hasSignature: true, hasVersion: true }],
+  [TagType.NTAG_215, { counterAddrs: [2], hasSignature: true, hasVersion: true }],
+  [TagType.NTAG_216, { counterAddrs: [2], hasSignature: true, hasVersion: true }],
+])
+
+/**
+ * The 8-byte `GET_VERSION` response of a MIFARE Ultralight / NTAG product, keyed by the {@link TagType} the device emulates. Byte 6 is the storage size, which is what tells the types of one family apart.
+ *
+ * A tag type with no entry has no `GET_VERSION` at all — {@link MfuTagFeatureByTagType} says which — so an absent entry is never a value we merely failed to look up.
+ *
+ * Byte 3 is the product subtype, which encodes the on-chip resonance capacitor rather than anything a reader cares about. Each value here is the one belonging to the exact part {@link NxpMfuTypeName} names for that tag type — so `01` (17 pF) for the two MIFARE Ultralight EV1 types, which are named as `MF0UL1101` and `MF0UL2101` rather than as the 50 pF `MF0ULH…` parts. Note the device's own emulator answers `02` for them instead.
+ *
+ * Do not mutate the returned `Buffer`; copy it first.
+ *
+ * @see [MF0ULX1](https://www.nxp.com/docs/en/data-sheet/MF0ULX1.pdf) Table 3 and Table 15, [NTAG210/212](https://www.nxp.com/docs/en/data-sheet/NTAG210_212.pdf) Table 19 and [NTAG213/215/216](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf) Table 28.
+ */
+export const MfuVerByTagType = /* @__PURE__ */ new Map<TagType, Buffer>([
+  [TagType.MF0_UL11, Buffer.from('0004030101000B03', 'hex')],
+  [TagType.MF0_UL21, Buffer.from('0004030101000E03', 'hex')],
+  [TagType.NTAG_210, Buffer.from('0004040101000B03', 'hex')],
+  [TagType.NTAG_212, Buffer.from('0004040101000E03', 'hex')],
+  [TagType.NTAG_213, Buffer.from('0004040201000F03', 'hex')],
+  [TagType.NTAG_215, Buffer.from('0004040201001103', 'hex')],
+  [TagType.NTAG_216, Buffer.from('0004040201001303', 'hex')],
 ])
 
 export const NxpMfuTypeName = /* @__PURE__ */ new Map<NxpMfuType | TagType, string>([

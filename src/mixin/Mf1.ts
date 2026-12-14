@@ -1,6 +1,6 @@
 import { Buffer } from '@taichunmin/buffer'
 import * as _ from 'lodash-es'
-import { bufIsLenOrFail, bufUnpackToClass, toUpperHex } from '../helper'
+import { bufIsLenOrFail, bufUnpackToClass, keysFromDict, pm3JsonOrFail, toUpperHex } from '../helper'
 import {
   BYTES_PER_MF1_KEY,
   Cmd,
@@ -1917,20 +1917,20 @@ export class Mf1Mixin {
   }
 
   /**
-   * Generate empty dump for magic mifare classic tag.
+   * Generate blank dump for mifare classic tag.
    * @param opts.atqa - The ATQA of the tag.
    * @param opts.buf - If provided, the data will be written to this buffer.
    * @param opts.sak - The SAK of the tag.
    * @param opts.tagType - The tag type of the mifare classic tag.
    * @param opts.uid - The UID of the tag.
    * @group Mifare Classic
-   * @returns The empty dump for magic mifare classic tag.
+   * @returns The blank dump for mifare classic tag.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({
+   *   const dump = ChameleonUltra.mf1GenBlankDump({
    *     uid: Buffer.from('deadbeef', 'hex'),
    *     atqa: Buffer.from('0004', 'hex').reverse(),
    *     sak: Buffer.of(0x08),
@@ -1940,7 +1940,7 @@ export class Mf1Mixin {
    * })()
    * ```
    */
-  static mf1GenEmptyDump (opts: {
+  static mf1GenBlankDump (opts: {
     atqa?: Buffer
     buf?: Buffer
     sak?: Buffer
@@ -1994,7 +1994,7 @@ export class Mf1Mixin {
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({ tagType: TagType.MIFARE_1024 })
+   *   const dump = ChameleonUltra.mf1GenBlankDump({ tagType: TagType.MIFARE_1024 })
    *   const json = ChameleonUltra.mf1DumpToPm3Json({
    *     atqa: Buffer.from('0004', 'hex').reverse(),
    *     body: dump,
@@ -2044,7 +2044,7 @@ export class Mf1Mixin {
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({ tagType: TagType.MIFARE_1024 })
+   *   const dump = ChameleonUltra.mf1GenBlankDump({ tagType: TagType.MIFARE_1024 })
    *   const json = ChameleonUltra.mf1DumpToPm3Json({
    *     atqa: Buffer.from('0004', 'hex').reverse(),
    *     body: dump,
@@ -2057,11 +2057,7 @@ export class Mf1Mixin {
    * ```
    */
   static mf1DumpFromPm3Json (pm3Json: Buffer | Uint8Array | string | Mf1DumpToPm3JsonResp): Mf1DumpFromPm3JsonResp {
-    if (ArrayBuffer.isView(pm3Json)) pm3Json = Buffer.fromView(pm3Json)
-    if (Buffer.isBuffer(pm3Json)) pm3Json = pm3Json.toString('utf8')
-    if (_.isString(pm3Json)) pm3Json = JSON.parse(pm3Json)
-    if (!_.isObject(pm3Json)) throw new TypeError('invalid type of pm3Json')
-    const json: Record<'FileType' | 'blocks' | 'Card', any> = pm3Json as any
+    const json = pm3JsonOrFail(pm3Json)
     if (!_.includes(['mfcard', 'mfc v2', 'mfc v3'], json.FileType)) throw new Error(`Unsupported FileType: ${json.FileType}`)
 
     json.blocks ??= {}
@@ -2094,7 +2090,7 @@ export class Mf1Mixin {
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({ tagType: TagType.MIFARE_1024 })
+   *   const dump = ChameleonUltra.mf1GenBlankDump({ tagType: TagType.MIFARE_1024 })
    *   const eml = ChameleonUltra.mf1DumpToEml({ body: dump })
    *   console.log(eml)
    * })()
@@ -2117,7 +2113,7 @@ export class Mf1Mixin {
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({ tagType: TagType.MIFARE_1024 })
+   *   const dump = ChameleonUltra.mf1GenBlankDump({ tagType: TagType.MIFARE_1024 })
    *   const eml = ChameleonUltra.mf1DumpToEml({ body: dump })
    *   const buf = ChameleonUltra.mf1DumpFromEml(eml)
    *   console.log(buf)
@@ -2145,7 +2141,7 @@ export class Mf1Mixin {
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({ tagType: TagType.MIFARE_1024 })
+   *   const dump = ChameleonUltra.mf1GenBlankDump({ tagType: TagType.MIFARE_1024 })
    *   const mct = ChameleonUltra.mf1DumpToMct({ body: dump })
    *   console.log(mct)
    * })()
@@ -2175,7 +2171,7 @@ export class Mf1Mixin {
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
    * await (async () => {
    *   const { Buffer, ChameleonUltra, TagType } = await import('https://cdn.jsdelivr.net/npm/chameleon-ultra.js@0/+esm')
-   *   const dump = ChameleonUltra.mf1GenEmptyDump({ tagType: TagType.MIFARE_1024 })
+   *   const dump = ChameleonUltra.mf1GenBlankDump({ tagType: TagType.MIFARE_1024 })
    *   const mct = ChameleonUltra.mf1DumpToMct({ body: dump })
    *   const buf = ChameleonUltra.mf1DumpFromMct(mct)
    *   console.log(buf)
@@ -2222,8 +2218,6 @@ export class Mf1Mixin {
    * ```
    */
   static mf1KeysFromDict (dict: string): Buffer[] {
-    if (!_.isString(dict)) throw new TypeError('dict must be a string')
-    dict = dict.replaceAll(/(\r?\n)+/g, '\n').replaceAll(/#[^\n]*\n?/msg, '')
-    return Mf1Mixin.mf1UniqueKeys(Buffer.from(dict, 'hex').chunk(BYTES_PER_MF1_KEY))
+    return keysFromDict(dict, BYTES_PER_MF1_KEY)
   }
 }
