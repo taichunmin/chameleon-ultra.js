@@ -8,6 +8,7 @@ import {
   type DfuFwType,
   DfuObjType,
   DfuOp,
+  DfuResCode,
   isDfuFwId,
   isValidDfuObjType,
 } from '../enums'
@@ -327,35 +328,36 @@ export class DfuMixin {
         type,
       })
     }
-    const uploaded = await this.cmdDfuSelectObject(type)
-    this.$emitDebug('core', `uploaded = ${JSON.stringify(uploaded)}`)
-    let buf1 = buf.subarray(0, uploaded.offset)
-    let crc1 = { offset: buf1.length, crc32: crc32(buf1) }
-    let crcFailCnt = 0
-    if (!_.isMatch(uploaded, crc1)) { // abort
-      this.$emitDebug('core', 'aborted')
-      await this.cmdDfuAbort()
-      Object.assign(uploaded, await this.cmdDfuSelectObject(type))
+    const selected = await this.cmdDfuSelectObject(type)
+    this.$emitDebug('core', `selected = ${JSON.stringify(selected)}`)
+    const resume = planDfuResume(selected, buf)
+    if (resume.execute) {
+      await this.cmdDfuExecuteObject().catch(err => {
+        // a data object created but never written has nothing to execute
+        if (type !== DfuObjType.DATA || err?.status !== DfuResCode.OPERATION_NOT_PERMITTED) throw err
+      })
     }
-    emitProgress(uploaded.offset)
+    let { offset } = resume
+    let crc = crc32(buf.subarray(0, offset))
+    emitProgress(offset)
+    if (offset >= buf.length) return
     const mtu = await this.cmdDfuGetMtu()
-    while (uploaded.offset < buf.length) {
-      buf1 = buf.subarray(uploaded.offset).subarray(0, uploaded.maxSize)
-      await this.cmdDfuCreateObject(type, buf1.length)
-      // write object
-      await this.port.dfuWriteObject(buf1, mtu)
-      // check crc
-      const crc2 = { offset: uploaded.offset + buf1.length, crc32: crc32(buf1, uploaded.crc32) }
-      crc1 = await this.cmdDfuGetObjectCrc()
-      if (!_.isMatch(crc1, crc2)) {
+    let crcFailCnt = 0
+    while (offset < buf.length) {
+      const chunk = buf.subarray(offset, offset + selected.maxSize)
+      await this.cmdDfuCreateObject(type, chunk.length)
+      await this.port.dfuWriteObject(chunk, mtu)
+      const expected = { offset: offset + chunk.length, crc32: crc32(chunk, crc) }
+      const actual = await this.cmdDfuGetObjectCrc()
+      if (!_.isMatch(actual, expected)) {
         crcFailCnt++
         if (crcFailCnt > 10) throw new Error('crc32 check failed 10 times')
         continue
       }
       await this.cmdDfuExecuteObject()
-      Object.assign(uploaded, crc1)
+      ;({ offset, crc32: crc } = actual)
       crcFailCnt = 0
-      emitProgress(uploaded.offset)
+      emitProgress(offset)
     }
   }
 
@@ -412,4 +414,18 @@ export class DfuMixin {
     }
     this.$emitDebug('core', 'rebooted')
   }
+}
+
+/**
+ * Where to resume uploading `buf`, given the device state from SELECT. Objects are `maxSize` aligned.
+ * @hidden
+ */
+export function planDfuResume ({ offset, crc32: crc, maxSize }: { offset: number, crc32: number, maxSize: number }, buf: Buffer): { offset: number, execute: boolean } {
+  if (offset > buf.length) return { offset: 0, execute: false }
+  const objStart = offset - offset % maxSize
+  if (crc !== crc32(buf.subarray(0, offset))) { // drop the unexecuted object
+    return { offset: Math.max(0, objStart === offset ? offset - maxSize : objStart), execute: false }
+  }
+  if (offset > 0 && (objStart === offset || offset === buf.length)) return { offset, execute: true } // may not be executed yet
+  return { offset: objStart, execute: false } // resend the partially written object
 }

@@ -19,9 +19,11 @@ const SERIALPORT_FILTERS = [
   { vendorId: '6868', productId: '8686' }, // Chameleon Ultra
   { vendorId: '1915', productId: '521f' }, // Chameleon Ultra DFU
 ]
+const KEEP_AWAKE_INTERVAL_MS = 5 // max delay before received data is delivered
 
 export default class SerialPortAdapter implements UltraPlugin {
   #isDfu = false
+  #keepAwake: ReturnType<typeof setInterval> | null = null
   duplex: SerialPort | null = null
   name = 'adapter'
   portInfo: SerialPortInfo | null = null
@@ -79,6 +81,9 @@ export default class SerialPortAdapter implements UltraPlugin {
           const tmp = new SerialPort({ baudRate, path }, err => { _.isNil(err) ? resolve(tmp) : reject(err) })
         })
         this.duplex?.once('close', () => { void ultra.disconnect(new Error('SerialPort closed')).catch(() => {}) })
+        // keep the event loop polling serial data
+        this.#keepAwake ??= setInterval(() => {}, KEEP_AWAKE_INTERVAL_MS)
+        this.#keepAwake.unref?.()
 
         if (this.#isDfu) { // Nrf DFU
           const readableWritablePair = Duplex.toWeb(this.duplex)
@@ -128,9 +133,14 @@ export default class SerialPortAdapter implements UltraPlugin {
       if (ultra.$adapter !== adapter || _.isNil(this.duplex)) return await next() // 代表已經被其他 adapter 接管
 
       await next().catch(this.#emitErr)
-      await new Promise<void>((resolve, reject) => {
-        this.duplex?.close(err => { _.isNil(err) ? resolve() : reject(err) })
-      }).catch(this.#emitErr)
+      const duplex = this.duplex
+      // close() drops unsent bytes; drain() on a closed port never calls back
+      if (duplex.isOpen) {
+        await promisifyCb(cb => { duplex.drain(cb) }).catch(this.#emitErr)
+        await promisifyCb(cb => { duplex.close(cb) }).catch(this.#emitErr)
+      }
+      clearInterval(this.#keepAwake ?? undefined)
+      this.#keepAwake = null
       this.#isDfu = false
       this.duplex = null
     })
@@ -170,6 +180,10 @@ export default class SerialPortAdapter implements UltraPlugin {
       .filter(info => _.some(SERIALPORT_FILTERS, filter => _.isMatch(info, filter)))
       .value()
   }
+}
+
+async function promisifyCb (fn: (cb: (err?: Error | null) => void) => void): Promise<void> {
+  await new Promise<void>((resolve, reject) => { fn(err => { _.isNil(err) ? resolve() : reject(err) }) })
 }
 
 async function devicePickerDefault (infos: SerialPortInfo[]): Promise<SerialPortInfo | undefined> {
