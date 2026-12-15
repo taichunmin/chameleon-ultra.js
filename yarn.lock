@@ -480,6 +480,72 @@
   resolved "https://registry.yarnpkg.com/@keyv/serialize/-/serialize-1.1.1.tgz#0c01dd3a3483882af7cf3878d4e71d505c81fc4a"
   integrity sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==
 
+"@koenkk/serialport-napi-rs-android-arm64@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-android-arm64/-/serialport-napi-rs-android-arm64-0.2.3.tgz#63daabbb05c6c8214efb87be8606b57826bf7ac0"
+  integrity sha512-1Xd61e/Cl1j8vl8CTsTbQwNmurRUygG/8hxl/aR/jEbcSqVcV7ZyfFyfc2gesVBiMm5G3MfyGvDp9KbwYi4wNQ==
+
+"@koenkk/serialport-napi-rs-darwin-arm64@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-darwin-arm64/-/serialport-napi-rs-darwin-arm64-0.2.3.tgz#77985b15fad3c0b2c1afcfab88f0eca028d8d86c"
+  integrity sha512-0m35vh2iLF4DDtHc4LtEHEgd/ko7JtLsaspLig65X2ijyCXLB2Ojeil23K3iM53Sh0nP6yL6PM/AUsVbJ9I4kg==
+
+"@koenkk/serialport-napi-rs-darwin-x64@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-darwin-x64/-/serialport-napi-rs-darwin-x64-0.2.3.tgz#484ecfb43dda026cdd22d1fb4c7f290af5ac9c90"
+  integrity sha512-vmUeZ56q8izGowneB/UtBS0jztIYM+8740v8bMIWMaYcqMCu6+e7BuXFlO0Cqp9jiFf0Xng+ilZVnYsMbg6mZQ==
+
+"@koenkk/serialport-napi-rs-linux-arm64-gnu@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-linux-arm64-gnu/-/serialport-napi-rs-linux-arm64-gnu-0.2.3.tgz#648fda73bc8784fd5935fe740f23c8b1a8d056ba"
+  integrity sha512-nz2YQ4jbF86FfiEwdOfLSehpymNW3r1EUBgOj5udJekYzm21IUeBjtmfqTwRT73Wi43UoNJvaiZj4BzU5GaflQ==
+
+"@koenkk/serialport-napi-rs-linux-arm64-musl@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-linux-arm64-musl/-/serialport-napi-rs-linux-arm64-musl-0.2.3.tgz#c99a98710aaec8ce28d369f3468c99c4abc86730"
+  integrity sha512-cc/R2WJWyGFDQE4Wxr9233byqqREv1MXZwrXF5GlzKizsl3Vxa/Ur9xpYnl0Lxpw+n6mITVgIR4YxEjVWZ/hdA==
+
+"@koenkk/serialport-napi-rs-linux-riscv64-gnu@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-linux-riscv64-gnu/-/serialport-napi-rs-linux-riscv64-gnu-0.2.3.tgz#c65b405b9be118bee32242302b95dffbcc3fd4f0"
+  integrity sha512-eWEETOa955/aiyotA7Bmb3iIjCzFvDLsboAfsU23hVnu4hag0wPBuJDzLO0XzVIHYUZLgyqYTet25dU7Trq6Kw==
+
+"@koenkk/serialport-napi-rs-linux-x64-gnu@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-linux-x64-gnu/-/serialport-napi-rs-linux-x64-gnu-0.2.3.tgz#09518522b0fb7fb36931541152d486618d9047f0"
+  integrity sha512-cIMdSYlZ1eoITb/Fi+ooScTpZbgeTbAlsT55SSi+6F0hKjdkF3e8iH6xKN1bSVQOI5C4OI20NtByBk61gQvaaw==
+
+"@koenkk/serialport-napi-rs-linux-x64-musl@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-linux-x64-musl/-/serialport-napi-rs-linux-x64-musl-0.2.3.tgz#c7a5a45fdc3c04356ed233c933fc10ef1d46086c"
+  integrity sha512-8uTpIuMmbGzlg9Vnvc7X6PKlN1NmW9dp/o4g6X0dL1nCkU56G3UUMksCUvKm2JJbY/aH5KWM5sGekO+bxnPL6g==
+
+"@koenkk/serialport-napi-rs-win32-arm64-msvc@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-win32-arm64-msvc/-/serialport-napi-rs-win32-arm64-msvc-0.2.3.tgz#f4f6e7d3cc3665f09e29e20951b2ae7c9e420adf"
+  integrity sha512-Ts99azVv/fUpATYHXIybRraM8mZa8ydr/nasFHuD0pZRs2jKHW6PGnS6/uHQGPNS1PlfZczHDmkj90NkP97qxA==
+
+"@koenkk/serialport-napi-rs-win32-x64-msvc@0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs-win32-x64-msvc/-/serialport-napi-rs-win32-x64-msvc-0.2.3.tgz#0e56d726685004bdaa59a1a14dfe43b0f206eb5e"
+  integrity sha512-RYwE5Hj/bZ/7LubnFjTf4edbfuuBUddI/SEoYP4FoIXEuzDlODBiL2Lj8ioBtGwgfxwfuKGeTCMfXOOpahbO3Q==
+
+"@koenkk/serialport-napi-rs@^0.2.3":
+  version "0.2.3"
+  resolved "https://registry.yarnpkg.com/@koenkk/serialport-napi-rs/-/serialport-napi-rs-0.2.3.tgz#7ff5ee45aad3a450250b220a67ff8557448c78cf"
+  integrity sha512-Ydn3DR2zDhMveQ0nwODjBCQPU5MbFqvjosM7gqqRaQSbiaw539qyb8cC5j+ZAksS9CH2qIK4vzNyVz60SNKkFw==
+  optionalDependencies:
+    "@koenkk/serialport-napi-rs-android-arm64" "0.2.3"
+    "@koenkk/serialport-napi-rs-darwin-arm64" "0.2.3"
+    "@koenkk/serialport-napi-rs-darwin-x64" "0.2.3"
+    "@koenkk/serialport-napi-rs-linux-arm64-gnu" "0.2.3"
+    "@koenkk/serialport-napi-rs-linux-arm64-musl" "0.2.3"
+    "@koenkk/serialport-napi-rs-linux-riscv64-gnu" "0.2.3"
+    "@koenkk/serialport-napi-rs-linux-x64-gnu" "0.2.3"
+    "@koenkk/serialport-napi-rs-linux-x64-musl" "0.2.3"
+    "@koenkk/serialport-napi-rs-win32-arm64-msvc" "0.2.3"
+    "@koenkk/serialport-napi-rs-win32-x64-msvc" "0.2.3"
+
 "@loaderkit/resolve@^1.0.2":
   version "1.0.6"
   resolved "https://registry.yarnpkg.com/@loaderkit/resolve/-/resolve-1.0.6.tgz#8d45341e688faecc25b3ae919c0f45d94c4e26c9"

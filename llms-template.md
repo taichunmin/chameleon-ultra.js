@@ -19,6 +19,9 @@ And then import the library using `import` or `require`:
 import { Buffer, ChameleonUltra } from 'chameleon-ultra.js'
 import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
 import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+// Node.js only
+import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
+import SerialPortNapiAdapter from 'chameleon-ultra.js/plugin/SerialPortNapiAdapter'
 ```
 
 #### CDN
@@ -64,6 +67,10 @@ await ultraBle.use(new WebbleAdapter())
 // For Node.js with SerialPortAdapter
 const ultraNode = new ChameleonUltra()
 await ultraNode.use(new SerialPortAdapter())
+
+// Or SerialPortNapiAdapter (Node.js 24+), after `npm install @koenkk/serialport-napi-rs` (GPL-3.0, optional peer dependency)
+const ultraNapi = new ChameleonUltra()
+await ultraNapi.use(new SerialPortNapiAdapter())
 
 // WebbleAdapter also works in Node.js (via webbluetooth)
 const ultraNodeBle = new ChameleonUltra()

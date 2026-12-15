@@ -27,12 +27,14 @@ const { FakeSerialPort, ports } = await vi.hoisted(async () => {
 vi.mock('serialport', () => ({ SerialPort: FakeSerialPort }))
 
 describe('SerialPortAdapter', () => {
+  let adapter: SerialPortAdapter
   let ultra: ChameleonUltra
 
   beforeEach(async () => {
     ports.length = 0
     ultra = new ChameleonUltra()
-    await ultra.use(new SerialPortAdapter())
+    adapter = new SerialPortAdapter()
+    await ultra.use(adapter)
     await ultra.connect()
   })
 
@@ -72,5 +74,35 @@ describe('SerialPortAdapter', () => {
 
     // assert
     expect(clearSpy).toHaveBeenCalledWith(expect.objectContaining({ hasRef: expect.any(Function) }))
+  })
+
+  test('disconnect() emits no error event', async () => {
+    // arrange
+    const errors: Error[] = []
+    ultra.emitter.on('error', (err: Error) => { errors.push(err) })
+
+    // act
+    await ultra.disconnect()
+    ports[0].emit('close')
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    // assert
+    expect(errors).toEqual([])
+    expect(adapter.portInfo).toBeNull()
+  })
+
+  test('emits one error event when the port closes unexpectedly', async () => {
+    // arrange
+    const errors: Error[] = []
+    ultra.emitter.on('error', (err: Error) => { errors.push(err) })
+
+    // act
+    ports[0].isOpen = false
+    ports[0].emit('close')
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    // assert
+    expect(errors.map(err => err.message)).toEqual(['SerialPort closed'])
+    expect(ultra.isConnected()).toBe(false)
   })
 })

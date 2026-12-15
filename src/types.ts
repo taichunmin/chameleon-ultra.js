@@ -299,6 +299,16 @@ export interface SerialPortInfo {
   locationId: string | undefined
   productId: string | undefined
   vendorId: string | undefined
+  /** USB product name, only from `SerialPortNapiAdapter`. */
+  product?: string
+  /** `usb`, `pci`, `bluetooth` or `unknown`, only from `SerialPortNapiAdapter`. */
+  portType?: string
+}
+
+/** @inline @expand */
+export interface DisconnectOption {
+  /** The transport dropped on its own (cable pulled, device rebooted, link lost), so the reason is emitted as an `'error'` event. */
+  unexpected?: boolean
 }
 
 /** @inline @expand */

@@ -73,7 +73,10 @@ export default class WebserialAdapter implements UltraPlugin {
         await this.port.open({ baudRate: 115200 })
         while (_.isNil(this.port.readable) || _.isNil(this.port.writable)) await sleep(10) // wait for port.readable
         this.#isOpen = true
-        this.port.addEventListener('disconnect', () => { void ultra.disconnect(new Error('Webserial disconnect')).catch(() => {}) })
+        this.port.addEventListener('disconnect', () => {
+          if (_.isNil(ultra.port)) return // already disconnected by us
+          void ultra.disconnect(new Error('Webserial disconnect'), { unexpected: true }).catch(() => {})
+        })
 
         if (this.#isDfu) { // Nrf DFU
           ultra.port = {
@@ -121,8 +124,9 @@ export default class WebserialAdapter implements UltraPlugin {
     ultra.addHook('disconnect', async (ctx: any, next: () => Promise<unknown>) => {
       if (ultra.$adapter !== adapter || _.isNil(this.port)) return await next() // 代表已經被其他 adapter 接管
 
-      await next().catch(this.#emitErr)
-      await this.port.close().catch(this.#emitErr)
+      const teardownErr = (err: Error): void => { this.#debug(`ignored while disconnecting: ${err.message}`) }
+      await next().catch(teardownErr)
+      await this.port.close().catch(teardownErr)
       this.#isOpen = false
       this.#isDfu = false
       this.port = null

@@ -59,3 +59,13 @@ _Avoid_: PDOL data, terminal params
 **Static Response**:
 A command-prefix-to-response pair loaded into an ISO14443-4 emulation slot; the device answers any matching APDU on its own, without the host. Built from an EMV Dump for emulation.
 _Avoid_: APDU pair, canned response
+
+### Connection
+
+**Adapter**:
+The one plugin that gives a ChameleonUltra its transport (Web Bluetooth, Web Serial, a Node serial port, or a mock); exactly one per instance.
+_Avoid_: Driver, transport plugin
+
+**Unexpected Disconnect**:
+A disconnect the Adapter detects from the transport (cable pulled, device rebooted, BLE link lost) rather than one the SDK or user asked for; only this kind is reported as an error.
+_Avoid_: Port lost, disconnect error

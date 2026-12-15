@@ -13,7 +13,7 @@ import {
   UltraResCode,
   isSuccessUltraResCode,
 } from '../enums'
-import { type UltraPlugin, type UltraSerialPort } from '../types'
+import { type DisconnectOption, type UltraPlugin, type UltraSerialPort } from '../types'
 import { type ChameleonUltra } from '../ChameleonUltra'
 
 export const READ_DEFAULT_TIMEOUT = 5e3
@@ -192,7 +192,8 @@ export class Core {
       }
       this.emitter.emit('disconnected', new Date())
     } catch (err) {
-      this.$emitErr(err)
+      if (this.$isDisconnecting) this.$emitDebug('core', `ignored while disconnecting: ${err.message}`)
+      else this.$emitErr(err)
       this.emitter.emit('disconnected', new Date(), err.message)
     }
   }
@@ -212,21 +213,25 @@ export class Core {
       }
       this.emitter.emit('disconnected', new Date())
     } catch (err) {
-      this.$emitErr(err)
+      if (this.$isDisconnecting) this.$emitDebug('core', `ignored while disconnecting: ${err.message}`)
+      else this.$emitErr(err)
       this.emitter.emit('disconnected', new Date(), err.message)
     }
   }
 
   /**
    * Disconnect ChameleonUltra.
+   * @param err - The reason of the disconnect.
+   * @param opts - Set `unexpected` when the transport dropped on its own (cable pulled, link lost); only then `err` is emitted as an `'error'` event.
    * @group Connection
    */
-  async disconnect (err: Error = new Error('disconnect()')): Promise<void> {
+  async disconnect (err: Error = new Error('disconnect()'), opts: DisconnectOption = {}): Promise<void> {
     try {
       if (this.$isDisconnecting) return
       this.$isDisconnecting = true // 避免重複執行
-      this.emitter.emit('error', err)
-      this.$emitDebug('core', 'disconnecting...')
+      if (opts.unexpected === true) this.emitter.emit('error', err)
+      this.$emitDebug('core', `disconnecting, reason = ${err.message}`)
+      const teardownErr = (err1: Error): void => { this.$emitDebug('core', `ignored while disconnecting: ${err1.message}`) }
       await this.invokeHook('disconnect', { err }, async (ctx, next) => {
         try {
           // clean up
@@ -237,9 +242,9 @@ export class Core {
           const promiseDisconnected: Promise<[Date, string | undefined]> = this.isConnected() ? new Promise(resolve => {
             this.emitter.once('disconnected', (disconnected: Date, reason?: string) => { resolve([disconnected, reason]) })
           }) : Promise.resolve([new Date(), err.message])
-          await this.$rxReader?.cancel(err).catch(this.$emitErr)
+          await this.$rxReader?.cancel(err).catch(teardownErr)
           if (this.port?.readable?.locked) this.$rxReader?.releaseLock() // if cancel() not implemented
-          await this.port?.writable?.close().catch(this.$emitErr)
+          await this.port?.writable?.close().catch(teardownErr)
           this.$emitDebug('core', `locked: readable = ${this.port?.readable?.locked ?? '?'}, writable = ${this.port?.writable?.locked ?? '?'}`)
           this.port = null
 

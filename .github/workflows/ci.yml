@@ -89,7 +89,7 @@ jobs:
         run: |
           set -ex
           cat << "EOF" > entries.json
-            ["Crypto1", "plugin/BufferMockAdapter", "plugin/Debug", "plugin/DfuZip", "plugin/SerialPortAdapter", "plugin/WebbleAdapter", "plugin/WebserialAdapter"]
+            ["Crypto1", "plugin/BufferMockAdapter", "plugin/Debug", "plugin/DfuZip", "plugin/SerialPortAdapter", "plugin/SerialPortNapiAdapter", "plugin/WebbleAdapter", "plugin/WebserialAdapter"]
           EOF
 
           cat << "EOF" > index.cjs
@@ -140,6 +140,7 @@ jobs:
             import Debug = require('chameleon-ultra.js/plugin/Debug')
             import DfuZip = require('chameleon-ultra.js/plugin/DfuZip')
             import SerialPortAdapter = require('chameleon-ultra.js/plugin/SerialPortAdapter')
+            import SerialPortNapiAdapter = require('chameleon-ultra.js/plugin/SerialPortNapiAdapter')
             import WebbleAdapter = require('chameleon-ultra.js/plugin/WebbleAdapter')
             import WebserialAdapter = require('chameleon-ultra.js/plugin/WebserialAdapter')
             import type { DfuImage, SerialPortInfo } from 'chameleon-ultra.js/types'
@@ -148,10 +149,12 @@ jobs:
             ultra.use(new BufferMockAdapter())
             ultra.use(new Debug())
             ultra.use(new SerialPortAdapter())
+            ultra.use(new SerialPortNapiAdapter())
             ultra.use(new WebbleAdapter()) // #227
             ultra.use(new WebserialAdapter())
             export const image: DfuImage = { type: 'application', header: Buffer.alloc(1), body: Buffer.alloc(1) }
             export const ports: Promise<SerialPortInfo[]> = SerialPortAdapter.listDevices()
+            export const napiPorts: Promise<SerialPortInfo[]> = SerialPortNapiAdapter.listDevices()
             export const check: [string, Buffer, typeof Crypto1, typeof DfuZip] = [version, Buffer.alloc(1), Crypto1, DfuZip]
           EOF
 
@@ -162,6 +165,7 @@ jobs:
             import Debug from 'chameleon-ultra.js/plugin/Debug'
             import DfuZip from 'chameleon-ultra.js/plugin/DfuZip'
             import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
+            import SerialPortNapiAdapter from 'chameleon-ultra.js/plugin/SerialPortNapiAdapter'
             import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
             import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
             import type { DfuImage, SerialPortInfo } from 'chameleon-ultra.js/types'
@@ -170,10 +174,12 @@ jobs:
             ultra.use(new BufferMockAdapter())
             ultra.use(new Debug())
             ultra.use(new SerialPortAdapter())
+            ultra.use(new SerialPortNapiAdapter())
             ultra.use(new WebbleAdapter()) // #227
             ultra.use(new WebserialAdapter())
             export const image: DfuImage = { type: 'application', header: Buffer.alloc(1), body: Buffer.alloc(1) }
             export const ports: Promise<SerialPortInfo[]> = SerialPortAdapter.listDevices()
+            export const napiPorts: Promise<SerialPortInfo[]> = SerialPortNapiAdapter.listDevices()
             export const check: [string, Buffer, typeof Crypto1, typeof DfuZip] = [version, Buffer.alloc(1), Crypto1, DfuZip]
           EOF
           npx tsc -p .
