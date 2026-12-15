@@ -15,7 +15,7 @@ const browserWebbluetooth: Rolldown.Plugin = {
   load: id => id === '\0browser-webbluetooth' ? 'export const bluetooth = globalThis.navigator?.bluetooth' : null,
 }
 
-const plugins = ['BufferMockAdapter', 'Debug', 'DfuZip', 'SerialPortAdapter', 'WebbleAdapter', 'WebserialAdapter']
+const plugins = ['BufferMockAdapter', 'Debug', 'DfuZip', 'SerialPortAdapter', 'SerialPortNapiAdapter', 'WebbleAdapter', 'WebserialAdapter']
 
 const entry: Record<string, string> = {
   index: 'src/index.ts',
@@ -24,8 +24,8 @@ const entry: Record<string, string> = {
   ...Object.fromEntries(plugins.map(name => [`plugin/${name}`, `src/plugin/${name}.ts`])),
 }
 
-// SerialPortAdapter needs Node's `serialport` and `stream`, types has no runtime code
-const iifeEntries = Object.keys(entry).filter(name => !['plugin/SerialPortAdapter', 'types'].includes(name))
+// serial port adapters are Node-only, types has no runtime code
+const iifeEntries = Object.keys(entry).filter(name => !['plugin/SerialPortAdapter', 'plugin/SerialPortNapiAdapter', 'types'].includes(name))
 
 export default defineConfig((options): UserConfig[] => {
   const watch = Boolean(options.watch)

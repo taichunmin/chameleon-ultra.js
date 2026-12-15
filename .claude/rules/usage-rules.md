@@ -3,7 +3,7 @@
 <!-- Mirrors this library's usage rules on Context7. Each rule must stay within 255 bytes (Context7 limit); after editing, sync the change to Context7 by hand. -->
 
 - Register exactly one adapter per `ChameleonUltra` via `await ultra.use(new XxxAdapter())` before any call. For several transports, make one instance each; never swap adapters.
-- Adapters: `WebserialAdapter`, `WebbleAdapter` (browser, or Node via `webbluetooth`), `SerialPortAdapter` (Node), `BufferMockAdapter` (tests). Import from `chameleon-ultra.js/plugin/<Name>`.
+- Adapters: `WebserialAdapter`, `WebbleAdapter`, `SerialPortAdapter`, `SerialPortNapiAdapter`, `BufferMockAdapter` (tests); import from `chameleon-ultra.js/plugin/<Name>`. Comparison: `documents/adapters.md`.
 - Use the library's `Buffer` (`import { Buffer } from 'chameleon-ultra.js'`), not Node's `Buffer` or `Uint8Array`.
 - Commands connect automatically; call `ultra.disconnect()` to close.
 - The firmware runs one command at a time; await each before sending the next.

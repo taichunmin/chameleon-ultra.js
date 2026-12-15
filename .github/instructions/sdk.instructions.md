@@ -21,6 +21,8 @@ Flag a new or changed `Cmd` value, payload layout or status code that disagrees 
 - Commands go through `$sendCmd` / `$createReadRespFn`. Flag direct use of `port`.
 - Avoid `#private` (cannot cross mixin files). Prefer `$xxx` marked `@hidden`, not named like a plugin (`$adapter`, `$debug`).
 - A new mixin must be in both the `interface` and the `applyMixins` lists of `ChameleonUltra`; a new mixin static needs `static x = XxxMixin.x` there.
+- An adapter listener for a transport dropping on its own must call `ultra.disconnect(err, { unexpected: true })`; flag one without it, one that still fires after the adapter closes the port itself (not removed, no `ultra.port` nil guard), or a plain `disconnect()` that emits `'error'`.
+- `@koenkk/serialport-napi-rs` is an optional GPL-3.0 peer dependency: flag a static import of it, a type from it in an exported type, or moving it to `dependencies`.
 - A new standalone plugin in `src/plugin/` needs an entry in `tsdown.config.mts` `plugins`, plus its `entries.json` entry and type fixtures in `.github/workflows/ci.yml`.
 
 ## Types

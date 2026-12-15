@@ -27,9 +27,16 @@
 
 ## Browser & OS compatibility
 
-### SerialPort (Node.js)
+### Adapters
 
-[Node SerialPort](https://serialport.io/docs/) is a JavaScript library for connecting to serial ports that works in NodeJS and Electron.
+| Adapter | Runs in | Transport |
+| --- | --- | --- |
+| `WebserialAdapter` | Browser | USB |
+| `WebbleAdapter` | Browser, Node.js | Bluetooth LE |
+| `SerialPortAdapter` | Node.js | USB, via [Node SerialPort](https://serialport.io/docs/) |
+| `SerialPortNapiAdapter` | Node.js 24+ | USB, via [`@koenkk/serialport-napi-rs`](https://github.com/Koenkk/serialport-napi-rs) (optional, GPL-3.0) |
+
+See [Adapters](https://taichunmin.idv.tw/chameleon-ultra.js/documents/Adapters.html) for the full comparison and the license note.
 
 ### Web Bluetooth API
 
@@ -78,12 +85,14 @@ Once the package is installed, you can import the library using `import` or `req
 // import
 import { Buffer, ChameleonUltra } from 'chameleon-ultra.js'
 import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
+import SerialPortNapiAdapter from 'chameleon-ultra.js/plugin/SerialPortNapiAdapter' // needs @koenkk/serialport-napi-rs
 import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
 import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
 
 // require
 const { Buffer, ChameleonUltra } = require('chameleon-ultra.js')
 const SerialPortAdapter = require('chameleon-ultra.js/plugin/SerialPortAdapter')
+const SerialPortNapiAdapter = require('chameleon-ultra.js/plugin/SerialPortNapiAdapter') // needs @koenkk/serialport-napi-rs
 const WebbleAdapter = require('chameleon-ultra.js/plugin/WebbleAdapter')
 const WebserialAdapter = require('chameleon-ultra.js/plugin/WebserialAdapter')
 ```

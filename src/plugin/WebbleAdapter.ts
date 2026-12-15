@@ -94,7 +94,10 @@ export default class WebbleAdapter implements UltraPlugin {
           optionalServices: [DFU_SERV_UUID, ULTRA_SERV_UUID],
         }).catch(err => { throw _.set(new Error(err.message), 'cause', err) }) ?? null
         if (_.isNil(this.device)) throw new Error('no device')
-        this.device.addEventListener('gattserverdisconnected', () => { void ultra.disconnect(new Error('WebBLE gattserverdisconnected')).catch(() => {}) })
+        this.device.addEventListener('gattserverdisconnected', () => {
+          if (_.isNil(ultra.port)) return // already disconnected by us
+          void ultra.disconnect(new Error('WebBLE gattserverdisconnected'), { unexpected: true }).catch(() => {})
+        })
         this.#debug(`device selected, name = ${this.device.name ?? 'null'}, id = ${this.device.id}`)
 
         for (let i = 0; i < 100; i++) {
@@ -175,17 +178,15 @@ export default class WebbleAdapter implements UltraPlugin {
     })
 
     ultra.addHook('disconnect', async (ctx: any, next: () => Promise<unknown>) => {
-      try {
-        if (ultra.$adapter !== adapter || _.isNil(this.device)) return await next() // 代表已經被其他 adapter 接管
+      if (ultra.$adapter !== adapter || _.isNil(this.device)) return await next() // 代表已經被其他 adapter 接管
 
-        await next().catch(this.emitErr)
-        this.#isOpen = false
+      const teardownErr = (err: Error): void => { this.#debug(`ignored while disconnecting: ${err.message}`) }
+      await next().catch(teardownErr)
+      this.#isOpen = false
+      try {
         if (gattIsConnected()) this.device.gatt?.disconnect()
-        for (const k of ['port', 'rxChar', 'ctrlChar', 'packtChar', 'device'] as const) this[k] = null
-      } catch (err) {
-        this.emitErr(err)
-        throw err
-      }
+      } catch (err) { teardownErr(err) }
+      for (const k of ['port', 'rxChar', 'ctrlChar', 'packtChar', 'device'] as const) this[k] = null
     })
 
     return adapter
