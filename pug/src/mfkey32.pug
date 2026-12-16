@@ -258,20 +258,20 @@ block script
           if (Buffer.isBuffer(saved.dump)) saved.dump = saved.dump.toString('base64url')
           sessionStorage.setItem(location.pathname, JSON5.stringify(saved))
         }, { deep: true })
-        if (!Buffer.isBuffer(ss.dump)) ss.dump = mf1GenEmptyDump()
+        if (!Buffer.isBuffer(ss.dump)) ss.dump = mf1GenBlankDump()
 
         const ultra = computed(() => ls.adapter === 'usb' ? ultraUsb : ultraBle)
 
         const logError = err => { ultra.value.emitter.emit('error', err) }
 
-        function mf1GenEmptyDump (antiColl) {
+        function mf1GenBlankDump (antiColl) {
           antiColl ??= {
             atqa: Buffer.from(ss.atqa, 'hex').toReversed(),
             sak: Buffer.from(ss.sak, 'hex'),
             tagType: ss.tagType === 1 ? TagType.MIFARE_4096 : TagType.MIFARE_1024,
             uid: Buffer.from(ss.uid, 'hex'),
           }
-          const dump = ChameleonUltra.mf1GenEmptyDump(antiColl)
+          const dump = ChameleonUltra.mf1GenBlankDump(antiColl)
           // empty dump in mfkey32 should not use default key FFFFFFFFFFFF
           const keyUnknown = new Buffer(6)
           const endOfSectors = [
@@ -378,7 +378,7 @@ block script
             showLoading(genSwalCfg(0))
             const failed = []
             const keys = mfGetKeys() ?? WELL_KNOWN_KEYS
-            const newDump = mf1GenEmptyDump(tag1)
+            const newDump = mf1GenBlankDump(tag1)
             const oldDump = ss.dump
             for (let i = 0; i < tagSectors; i++) {
               const [blkStart, secblks] = i < 32 ? [i * 4, 4] : [(i - 24) * 16, 16]
@@ -413,7 +413,7 @@ block script
           try {
             const msg1 = 'Mifare dump will be REPLACED! Continue?'
             if (!await swalConfirm(msg1, 'Yes', 'Cancel')) return
-            ss.dump = mf1GenEmptyDump()
+            ss.dump = mf1GenBlankDump()
           } catch (err) {
             logError(err)
             await swalFire({ icon: 'error', title: 'Reset failed', text: err.message })

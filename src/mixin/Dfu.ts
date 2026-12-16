@@ -56,7 +56,7 @@ export class DfuMixin {
    * Syntax and ID of this command is permanent. If protocol version changes other opcode may not be valid any more.
    * @returns Protocol version.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -83,7 +83,7 @@ export class DfuMixin {
    * - `crc32`: Current CRC.
    * - `offset`: Current offset.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    */
   async cmdDfuCreateObject (this: ChameleonUltra, type: DfuObjType, size: number): Promise<void> {
     await this.$dfuConnectOrFail()
@@ -100,7 +100,7 @@ export class DfuMixin {
    * This request configures the frequency of sending CRC responses after Write request commands.
    * @param prn - If set to `0`, then the CRC response is never sent after Write request. Otherwise, it is sent every `prn`'th Write request.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    */
   async cmdDfuSetPrn (this: ChameleonUltra, prn: number): Promise<void> {
     await this.$dfuConnectOrFail()
@@ -116,7 +116,7 @@ export class DfuMixin {
    * - `crc32`: Current CRC.
    * - `offset`: Current offset.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    */
   async cmdDfuGetObjectCrc (this: ChameleonUltra): Promise<{ offset: number, crc32: number }> {
     await this.$dfuConnectOrFail()
@@ -130,7 +130,7 @@ export class DfuMixin {
   /**
    * Execute selected object.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    */
   async cmdDfuExecuteObject (this: ChameleonUltra): Promise<void> {
     await this.$dfuConnectOrFail()
@@ -148,7 +148,7 @@ export class DfuMixin {
    * - `maxSize`: Maximum size of selected object.
    * - `offset`: Current offset.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    */
   async cmdDfuSelectObject (this: ChameleonUltra, type: DfuObjType): Promise<{ offset: number, crc32: number, maxSize: number }> {
     await this.$dfuConnectOrFail()
@@ -164,7 +164,7 @@ export class DfuMixin {
    * Retrieve MTU size.
    * @returns The preferred MTU size on this request.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -189,7 +189,7 @@ export class DfuMixin {
    * @param id - Ping ID that will be returned in response.
    * @returns The received ID which is echoed back.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -217,7 +217,7 @@ export class DfuMixin {
    * - `romSize`: ROM size, in bytes.
    * - `variant`: Hardware variant, from FICR register.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -258,7 +258,7 @@ export class DfuMixin {
    * - `type`: Firmware type.
    * - `version`: Firmware version.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -294,7 +294,7 @@ export class DfuMixin {
   /**
    * Abort the DFU procedure.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
@@ -315,7 +315,7 @@ export class DfuMixin {
    * @param type - Object type.
    * @param buf - Data.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    */
   async dfuUpdateObject (this: ChameleonUltra, type: DfuObjType, buf: Buffer): Promise<void> {
     if (!isValidDfuObjType(type)) throw new TypeError('Invalid type')
@@ -365,7 +365,7 @@ export class DfuMixin {
    * Upload DFU image.
    * @param image - The DFU image.
    * @group DFU
-   * @see Please refer to {@link https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html | nRF5 SDK: DFU Protocol} for more infomation.
+   * @see Please refer to [nRF5 SDK: DFU Protocol](https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html) for more infomation.
    * @example
    * ```js
    * // you can run in DevTools of https://taichunmin.idv.tw/chameleon-ultra.js/test.html
