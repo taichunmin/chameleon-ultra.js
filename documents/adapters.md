@@ -8,23 +8,104 @@ category: Guides
 
 A `ChameleonUltra` needs exactly one adapter, registered with `await ultra.use(new XxxAdapter())` before any command. To use several transports, make one `ChameleonUltra` per adapter.
 
-| Adapter | Runs in | Transport | Extra install | Dependency license | Node.js | DFU | User gesture |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `WebserialAdapter` | Browser | USB (Web Serial, or WebUSB polyfill on Android) | — | Apache-2.0 (polyfill) | — | ✓ | Required |
-| `WebbleAdapter` | Browser, Node.js | Bluetooth LE | — | MIT ([`webbluetooth`](https://www.npmjs.com/package/webbluetooth) in Node.js) | Any supported | ✓ | Required in browsers |
-| `SerialPortAdapter` | Node.js | USB | — | MIT ([`serialport`](https://serialport.io/)) | Any supported | ✓ | — |
-| `SerialPortNapiAdapter` | Node.js | USB | `@koenkk/serialport-napi-rs` | **GPL-3.0** | 24 or later | ✓ | — |
-| `BufferMockAdapter` | Anywhere | In-memory (tests) | — | — | Any supported | — | — |
+## Browser support
 
-## Node.js: which serial adapter?
+| Browser | OS | `WebserialAdapter`<br>(USB) | `WebbleAdapter`<br>(Bluetooth LE) |
+| --- | --- | :---: | :---: |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/chrome/chrome-original.svg" width="16" alt=""> ChromeOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@2.0.7/edge_48x48.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@2.0.7/edge_48x48.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@1.1.11/opera_48x48.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@1.1.11/opera_48x48.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/samsung-internet@4.0.6/samsung-internet_48x48.png" width="20" alt=""> Samsung Internet | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/firefox@3.0.10/firefox_48x48.png" width="20" alt=""> Firefox | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅³ | ❌ |
+| <img src="https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b7/e0/f6/b7e0f6ba-ff48-1dd5-8f2d-fd1c4096df3c/AppIcon-0-0-1x_U007emarketing-0-11-0-0-sRGB-85-220-0.png/60x60bb.jpg" width="20" alt=""> [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> iOS / iPadOS | ❌ | ✅ |
 
-Both take the same options (`path`, `baudRate`, `devicePicker`) and both have `listDevices()`, so switching is a one-line change.
+1. Natively from Chrome 148 and Samsung Internet 31. Older versions fall back to WebUSB and the [Serial API polyfill](https://github.com/google/web-serial-polyfill), which only works when no built-in driver has claimed the device.
+2. Enable the `#experimental-web-platform-features` flag in `about://flags`.
+3. Firefox 151 or later.
 
-- **`SerialPortAdapter`** is the default. It ships with this package and supports every platform `serialport` does, including 32-bit ARM.
-- **`SerialPortNapiAdapter`** uses [`@koenkk/serialport-napi-rs`](https://github.com/Koenkk/serialport-napi-rs), a Rust binding. Received data is pushed to JavaScript as soon as it arrives, so it needs no polling timer. Its `listDevices()` also returns `product` and `portType`. It needs Node.js 24 or later and has no 32-bit ARM build. The binding is still marked work in progress.
+Data from MDN: [Web Serial API](https://developer.mozilla.org/docs/Web/API/Serial#browser_compatibility), [Web Bluetooth API](https://developer.mozilla.org/docs/Web/API/Web_Bluetooth_API#browser_compatibility).
+
+## Node.js support
+
+| Adapter | Node.js | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="24" alt=""><br>Windows | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="24" alt=""><br>macOS | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="24" alt=""><br>Linux |
+| --- | --- | :---: | :---: | :---: |
+| `WebbleAdapter` | Any supported | ✅ | ✅ | ✅ |
+| `SerialPortAdapter` | Any supported | ✅ | ✅ | ✅ |
+| `SerialPortNapiAdapter` | 24+ | ✅¹ | ✅ | ✅¹ |
+
+1. 64-bit only: no 32-bit x86 or ARM build.
+
+## Features
+
+| Adapter | Runs in | Transport | Extra install | Dependency license | Node.js | User gesture |
+| --- | --- | --- | --- | --- | --- | --- |
+| `WebserialAdapter` | Browser | USB (Web Serial, or WebUSB polyfill on older Android) | — | Apache-2.0 (polyfill) | — | Required |
+| `WebbleAdapter` | Browser, Node.js | Bluetooth LE | — | MIT ([`webbluetooth`](https://www.npmjs.com/package/webbluetooth) in Node.js) | Any supported | Required in browsers |
+| `SerialPortAdapter` | Node.js | USB | — | MIT ([`serialport`](https://serialport.io/)) | Any supported | — |
+| `SerialPortNapiAdapter` | Node.js | USB | `@koenkk/serialport-napi-rs` | **GPL-3.0** | 24 or later | — |
+
+## Usage
+
+### WebserialAdapter
+
+Browser only. `use()` can run anytime, but the first command opens the port picker, so send it from a user gesture such as a click.
+
+```js
+import { ChameleonUltra } from 'chameleon-ultra.js'
+import WebserialAdapter from 'chameleon-ultra.js/plugin/WebserialAdapter'
+
+const ultra = new ChameleonUltra()
+await ultra.use(new WebserialAdapter())
+
+document.querySelector('#connect').addEventListener('click', async () => {
+  console.log(await ultra.cmdGetAppVersion())
+})
+```
+
+### WebbleAdapter
+
+In a browser, the first command opens the Bluetooth device picker, so send it from a user gesture as above. In Node.js it uses [`webbluetooth`](https://www.npmjs.com/package/webbluetooth) and needs no gesture.
+
+```js
+import { ChameleonUltra } from 'chameleon-ultra.js'
+import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
+
+const ultra = new ChameleonUltra()
+await ultra.use(new WebbleAdapter())
+console.log(await ultra.cmdGetAppVersion())
+await ultra.disconnect()
+```
+
+### SerialPortAdapter
+
+Node.js only. Picks the first ChameleonUltra it finds; pass `path` to choose a port.
+
+```js
+import { ChameleonUltra } from 'chameleon-ultra.js'
+import SerialPortAdapter from 'chameleon-ultra.js/plugin/SerialPortAdapter'
+
+console.log(await SerialPortAdapter.listDevices())
+
+const ultra = new ChameleonUltra()
+await ultra.use(new SerialPortAdapter()) // or: ultra.use(new SerialPortAdapter(), { path: '/dev/ttyACM0' })
+console.log(await ultra.cmdGetAppVersion())
+await ultra.disconnect()
+```
+
+### SerialPortNapiAdapter
+
+Node.js 24 or later. Install the optional binding first:
 
 ```bash
+# Use npm
 npm install chameleon-ultra.js @koenkk/serialport-napi-rs
+
+# Use yarn
+yarn add chameleon-ultra.js @koenkk/serialport-napi-rs
 ```
 
 ```js
@@ -37,9 +118,29 @@ console.log(await ultra.cmdGetAppVersion())
 await ultra.disconnect()
 ```
 
-### License
+## Node.js: which serial adapter?
 
-`@koenkk/serialport-napi-rs` is licensed under GPL-3.0, while chameleon-ultra.js is MIT. To keep this package MIT, the binding is an optional peer dependency: it is never installed for you, and only `SerialPortNapiAdapter` loads it, on demand. If you install it, your project must comply with GPL-3.0. Without it, `SerialPortNapiAdapter.listDevices()` returns an empty list and connecting throws.
+Both take the same options (`path`, `baudRate`, `devicePicker`) and both have `listDevices()`, so switching is a one-line change.
+
+- **`SerialPortAdapter`** is the default. It ships with this package and supports every platform `serialport` does, including 32-bit ARM.
+- **`SerialPortNapiAdapter`** uses [`@koenkk/serialport-napi-rs`](https://github.com/Koenkk/serialport-napi-rs), a Rust binding, and is faster than `SerialPortAdapter`. It needs Node.js 24 or later and has no 32-bit build.
+
+## Testing
+
+`BufferMockAdapter` replaces the device with in-memory buffers, so unit tests run without hardware. Push the device's response frames into `adapter.send`; every frame the SDK writes is collected in `adapter.recv`.
+
+```js
+import { Buffer, ChameleonUltra, DeviceMode } from 'chameleon-ultra.js'
+import BufferMockAdapter from 'chameleon-ultra.js/plugin/BufferMockAdapter'
+
+const ultra = new ChameleonUltra()
+const adapter = new BufferMockAdapter()
+await ultra.use(adapter)
+
+adapter.send.push(Buffer.from('11ef 03e9 0068 0000 ac 00', 'hex'))
+await ultra.cmdChangeDeviceMode(DeviceMode.READER)
+console.log(adapter.recv) // [Buffer 11ef03e9000000011301ff]
+```
 
 ## Errors on disconnect
 
