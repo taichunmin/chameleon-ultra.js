@@ -25,45 +25,43 @@
 
 ![](https://i.imgur.com/bWJGSGq.png)
 
-## Browser & OS compatibility
+## Adapters
 
-### Adapters
+See [Adapters](https://taichunmin.idv.tw/chameleon-ultra.js/documents/Adapters.html) for the full comparison and browser support details.
 
-| Adapter | Runs in | Transport |
-| --- | --- | --- |
-| `WebserialAdapter` | Browser | USB |
-| `WebbleAdapter` | Browser, Node.js | Bluetooth LE |
-| `SerialPortAdapter` | Node.js | USB, via [Node SerialPort](https://serialport.io/docs/) |
-| `SerialPortNapiAdapter` | Node.js 24+ | USB, via [`@koenkk/serialport-napi-rs`](https://github.com/Koenkk/serialport-napi-rs) (optional, GPL-3.0) |
+> [!IMPORTANT]
+> Every `ChameleonUltra` instance needs **exactly one** adapter, registered explicitly with `await ultra.use(new XxxAdapter())` before any command. An instance never switches adapters; for several transports, create one instance per adapter.
 
-See [Adapters](https://taichunmin.idv.tw/chameleon-ultra.js/documents/Adapters.html) for the full comparison and the license note.
+### Browser
 
-### Web Bluetooth API
+| Browser | OS | `WebserialAdapter`<br>(USB) | `WebbleAdapter`<br>(Bluetooth LE) |
+| --- | --- | :---: | :---: |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/chrome/chrome-original.svg" width="16" alt=""> ChromeOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@2.0.7/edge_48x48.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@2.0.7/edge_48x48.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@1.1.11/opera_48x48.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@1.1.11/opera_48x48.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/samsung-internet@4.0.6/samsung-internet_48x48.png" width="20" alt=""> Samsung Internet | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/firefox@3.0.10/firefox_48x48.png" width="20" alt=""> Firefox | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅³ | ❌ |
+| <img src="https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b7/e0/f6/b7e0f6ba-ff48-1dd5-8f2d-fd1c4096df3c/AppIcon-0-0-1x_U007emarketing-0-11-0-0-sRGB-85-220-0.png/60x60bb.jpg" width="20" alt=""> [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> iOS / iPadOS | ❌ | ✅ |
 
-A subset of the Web Bluetooth API is available in ChromeOS, Chrome for Android 6.0, Mac (Chrome 56) and Windows 10 (Chrome 70). See MDN's [Browser compatibility](https://developer.mozilla.org/docs/Web/API/Web_Bluetooth_API#Browser_compatibility) table for more information.
+1. Natively from Chrome 148 and Samsung Internet 31. Older versions fall back to WebUSB and the [Serial API polyfill](https://github.com/google/web-serial-polyfill), which only works when no built-in driver has claimed the device.
+2. Enable the `#experimental-web-platform-features` flag in `about://flags`.
+3. Firefox 151 or later.
 
-For iPhone and iPad, the Web Bluetooth API is available in [Bluefy – Web BLE Browser](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055).
+Data from MDN: [Web Serial API](https://developer.mozilla.org/docs/Web/API/Serial#browser_compatibility), [Web Bluetooth API](https://developer.mozilla.org/docs/Web/API/Web_Bluetooth_API#browser_compatibility).
 
-For Linux and earlier versions of Windows, enable the `#experimental-web-platform-features` flag in `about://flags`.
+### Node.js
 
-### Web Bluetooth (Node.js)
+| Adapter | Node.js | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="24" alt=""><br>Windows | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="24" alt=""><br>macOS | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="24" alt=""><br>Linux |
+| --- | --- | :---: | :---: | :---: |
+| `WebbleAdapter` | Any supported | ✅ | ✅ | ✅ |
+| `SerialPortAdapter` | Any supported | ✅ | ✅ | ✅ |
+| `SerialPortNapiAdapter` | 24+ | ✅¹ | ✅ | ✅¹ |
 
-In Node.js, `WebbleAdapter` works via [webbluetooth](https://www.npmjs.com/package/webbluetooth):
-
-```js
-import WebbleAdapter from 'chameleon-ultra.js/plugin/WebbleAdapter'
-
-const ultraNodeBle = new ChameleonUltra()
-await ultraNodeBle.use(new WebbleAdapter())
-```
-
-### Web Serial API
-
-The Web Serial API is available on all desktop platforms (ChromeOS, Linux, macOS, and Windows) in Chrome 89. See MDN's [Browser compatibility](https://developer.mozilla.org/docs/Web/API/Serial#browser_compatibility) table for more information.
-
-### Web Serial API Polyfill
-
-On Android, support for USB-based serial ports is possible using the WebUSB API and the [Serial API polyfill](https://github.com/google/web-serial-polyfill). This polyfill is limited to hardware and platforms where the device is accessible via the WebUSB API because it has not been claimed by a built-in device driver.
+1. 64-bit only: no 32-bit x86 or ARM build.
 
 ## Installing
 
