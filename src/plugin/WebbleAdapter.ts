@@ -14,6 +14,13 @@ const ULTRA_RX_CHAR_UUID = toCanonicalUUID('6e400002-b5a3-f393-e0a9-e50e24dcca9e
 const ULTRA_SERV_UUID = toCanonicalUUID('6e400001-b5a3-f393-e0a9-e50e24dcca9e')
 const ULTRA_TX_CHAR_UUID = toCanonicalUUID('6e400003-b5a3-f393-e0a9-e50e24dcca9e')
 
+// The bootloader's ATT MTU is 247, so a DFU packet carries up to 244 bytes. Web Bluetooth doesn't report the
+// negotiated MTU. The adapter starts at 244 bytes and drops to 20, which fits any MTU, if the browser refuses a write
+// or if dfuUpdateObject() sends the same object a third time.
+const DFU_MAX_PACKET_SIZE = 244
+const DFU_MIN_PACKET_SIZE = 20
+const DFU_MAX_RESENDS = 2
+
 const BLE_SCAN_FILTERS: BluetoothLEScanFilter[] = [
   { name: 'ChameleonUltra' }, // Chameleon Ultra
   { name: 'ChameleonLite' }, // Chameleon Lite
@@ -25,6 +32,9 @@ const BLE_SCAN_FILTERS: BluetoothLEScanFilter[] = [
 
 export default class WebbleAdapter implements UltraPlugin {
   #isOpen: boolean = false
+  #dfuPacketSize: number = DFU_MAX_PACKET_SIZE
+  #dfuLastObject: Buffer | null = null
+  #dfuResendCnt: number = 0
   bluetooth?: typeof WebBluetooth.webbluetooth
   Buffer?: typeof Buffer
   ctrlChar: BluetoothRemoteGATTCharacteristic | null = null
@@ -145,12 +155,29 @@ export default class WebbleAdapter implements UltraPlugin {
             writable: new this.WritableStream(new DfuRxSink(this)),
             dfuWriteObject: async (buf: Buffer, mtu?: number): Promise<void> => {
               if (_.isNil(this.packtChar) || _.isNil(this.Buffer)) throw new Error('this.#adapter.packtChar can not be null')
+              // dfuUpdateObject() sends an object again when its CRC check fails. If a browser cuts packets to a
+              // smaller MTU instead of refusing them, every check fails until the packets are 20 bytes.
+              const last = this.#dfuLastObject
+              this.#dfuResendCnt = (buf.buffer === last?.buffer && buf.byteOffset === last.byteOffset) ? this.#dfuResendCnt + 1 : 0
+              this.#dfuLastObject = buf
+              if (this.#dfuResendCnt >= DFU_MAX_RESENDS && this.#dfuPacketSize !== DFU_MIN_PACKET_SIZE) {
+                this.#debug(`dfu object sent ${this.#dfuResendCnt + 1} times, using ${DFU_MIN_PACKET_SIZE}-byte packets`)
+                this.#dfuPacketSize = DFU_MIN_PACKET_SIZE
+              }
               let chunk: Buffer | undefined
-              for (const buf1 of buf.chunk(20)) {
+              for (const buf1 of buf.chunk(this.#dfuPacketSize)) {
                 if (chunk?.length !== buf1.length) chunk = new this.Buffer(buf1.length)
                 chunk.set(buf1)
-                await this.packtChar.writeValueWithoutResponse(chunk.buffer)
-                await sleep(5) // wait for data to be processed
+                try {
+                  await this.packtChar.writeValueWithoutResponse(chunk.buffer)
+                } catch (err) {
+                  if (this.#dfuPacketSize === DFU_MIN_PACKET_SIZE) throw err
+                  // The browser negotiated a smaller MTU. The object's CRC check fails, and dfuUpdateObject() sends it again.
+                  this.#debug(`dfu packet of ${this.#dfuPacketSize} bytes refused (${err.message}), using ${DFU_MIN_PACKET_SIZE}`)
+                  this.#dfuPacketSize = DFU_MIN_PACKET_SIZE
+                  return
+                }
+                if (this.#dfuPacketSize === DFU_MIN_PACKET_SIZE) await sleep(5) // wait for data to be processed
               }
             },
           }
@@ -165,6 +192,7 @@ export default class WebbleAdapter implements UltraPlugin {
           if (_.isNil(ctrlChar)) throw new Error(`Failed to find ctrlChar, uuid = ${DFU_CTRL_CHAR_UUID}`)
           ctrlChar.addEventListener('characteristicvaluechanged', txStreamOnNotify)
           await ctrlChar.startNotifications()
+          ;[this.#dfuPacketSize, this.#dfuLastObject, this.#dfuResendCnt] = [DFU_MAX_PACKET_SIZE, null, 0]
           this.#isOpen = true
         }
 
@@ -187,6 +215,7 @@ export default class WebbleAdapter implements UltraPlugin {
         if (gattIsConnected()) this.device.gatt?.disconnect()
       } catch (err) { teardownErr(err) }
       for (const k of ['port', 'rxChar', 'ctrlChar', 'packtChar', 'device'] as const) this[k] = null
+      this.#dfuLastObject = null
     })
 
     return adapter

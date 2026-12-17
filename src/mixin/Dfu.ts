@@ -352,6 +352,7 @@ export class DfuMixin {
       if (!_.isMatch(actual, expected)) {
         crcFailCnt++
         if (crcFailCnt > 10) throw new Error('crc32 check failed 10 times')
+        await sleep(this.dfuResendDelay)
         continue
       }
       await this.cmdDfuExecuteObject()

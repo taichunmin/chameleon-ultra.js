@@ -151,6 +151,28 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
       // assert
       expect(calls).toEqual(['mtu', 'create 4', 'write 04050607', 'execute', 'create 2', 'write 0809', 'execute'])
     })
+
+    test('waits dfuResendDelay before resending an object that came back short', async () => {
+      // arrange
+      mockDevice({ offset: 0, executed: 0, maxSize: 4096 })
+      const write = ultra.port!.dfuWriteObject as any
+      let dropped = false
+      write.mockImplementationOnce(async (chunk: Buffer) => { calls.push(`write ${chunk.toString('hex')}`); dropped = true })
+      vi.spyOn(ultra, 'cmdDfuGetObjectCrc').mockImplementation(async () => {
+        const end = dropped ? 0 : buf.length
+        dropped = false
+        return { offset: end, crc32: crc32(buf.subarray(0, end)) }
+      })
+      ultra.dfuResendDelay = 50
+      const start = Date.now()
+
+      // act
+      await ultra.dfuUpdateObject(2, buf)
+
+      // assert
+      expect(Date.now() - start).toBeGreaterThanOrEqual(45)
+      expect(calls).toEqual(['mtu', 'create 10', 'write 00010203040506070809', 'create 10', 'write 00010203040506070809', 'execute'])
+    })
   })
 })
 

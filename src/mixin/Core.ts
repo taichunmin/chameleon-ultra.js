@@ -59,6 +59,13 @@ export class Core {
   readDefaultTimeout: number = READ_DEFAULT_TIMEOUT
 
   /**
+   * Milliseconds to wait before sending a DFU object again after its CRC check failed. Over Bluetooth, a bootloader that
+   * dropped an object's last packets can answer an immediate resend with `INVALID_OBJECT`.
+   * @hidden
+   */
+  dfuResendDelay: number = 300
+
+  /**
    * The event emitter of `ChameleonUltra`.
    * - `disconnected`: Emitted when device is disconnected.
    * - `connected`: Emitted when device is connected.
