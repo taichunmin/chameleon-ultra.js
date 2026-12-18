@@ -146,7 +146,7 @@ export default class WebbleAdapter implements UltraPlugin {
             dfuWriteObject: async (buf: Buffer, mtu?: number): Promise<void> => {
               if (_.isNil(this.packtChar) || _.isNil(this.Buffer)) throw new Error('this.#adapter.packtChar can not be null')
               let chunk: Buffer | undefined
-              for (const buf1 of buf.chunk(20)) {
+              for (const buf1 of buf.chunk(mtu ?? 20)) {
                 if (chunk?.length !== buf1.length) chunk = new this.Buffer(buf1.length)
                 chunk.set(buf1)
                 await this.packtChar.writeValueWithoutResponse(chunk.buffer)
