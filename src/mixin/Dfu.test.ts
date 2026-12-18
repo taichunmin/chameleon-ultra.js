@@ -151,6 +151,114 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
       // assert
       expect(calls).toEqual(['mtu', 'create 4', 'write 04050607', 'execute', 'create 2', 'write 0809', 'execute'])
     })
+
+    test('waits $dfuResendDelay before resending an object whose crc mismatches', async () => {
+      // arrange
+      mockDevice({ offset: 0, executed: 0, maxSize: 4096 })
+      vi.mocked(ultra.cmdDfuGetObjectCrc).mockResolvedValueOnce({ offset: 0, crc32: 0 })
+      ultra.$dfuResendDelay = 50
+      const start = Date.now()
+
+      // act
+      await ultra.dfuUpdateObject(2, buf)
+
+      // assert
+      expect(Date.now() - start).toBeGreaterThanOrEqual(45)
+      expect(calls).toEqual(['mtu', 'create 10', 'write 00010203040506070809', 'create 10', 'write 00010203040506070809', 'execute'])
+    })
+
+    describe('when the bootloader does not report its mtu', () => {
+      // a BLE link that cuts every packet to `payload` bytes, or refuses packets longer than `refuseAbove`
+      function mockBle ({ payload = Infinity, refuseAbove = Infinity }: { payload?: number, refuseAbove?: number } = {}): any {
+        mockDevice({ offset: 0, executed: 0, maxSize: 4096 })
+        vi.mocked(ultra.cmdDfuGetMtu).mockImplementation(async () => { calls.push('mtu'); return undefined })
+        let end = 0
+        vi.mocked(ultra.cmdDfuCreateObject).mockImplementation(async (type, size) => { calls.push(`create ${size}`); end = 0 })
+        vi.mocked(ultra.cmdDfuGetObjectCrc).mockImplementation(async () => ({ offset: end, crc32: crc32(buf.subarray(0, end)) }))
+        const write = vi.fn(async (chunk: Buffer, mtu?: number) => {
+          if ((mtu ?? 20) > refuseAbove) throw new Error('GATT write refused')
+          calls.push(`write ${chunk.length}`)
+          for (const pkt of chunk.chunk(mtu ?? 20)) end += Math.min(pkt.length, payload)
+        })
+        ultra.port = { dfuWriteObject: write } as any
+        return write
+      }
+
+      test('probes with a 244-byte packet and uses the full size', async () => {
+        // arrange
+        const write = mockBle()
+
+        // act
+        await ultra.dfuUpdateObject(2, buf)
+
+        // assert
+        expect(calls).toEqual(['mtu', 'create 244', 'write 244', 'create 10', 'write 10', 'execute'])
+        expect(write).toHaveBeenLastCalledWith(buf, 244)
+        expect(ultra.$dfuProbedMtu).toBe(244)
+      })
+
+      test('uses the payload size the bootloader received when packets are cut short', async () => {
+        // arrange
+        const write = mockBle({ payload: 182 })
+
+        // act
+        await ultra.dfuUpdateObject(2, buf)
+
+        // assert
+        expect(write).toHaveBeenLastCalledWith(buf, 182)
+        expect(ultra.$dfuProbedMtu).toBe(182)
+      })
+
+      test('falls back to 20 bytes when the probe write is refused', async () => {
+        // arrange
+        const write = mockBle({ refuseAbove: 20 })
+        vi.spyOn(ultra, 'isConnected').mockReturnValue(true)
+
+        // act
+        await ultra.dfuUpdateObject(2, buf)
+
+        // assert
+        expect(write).toHaveBeenLastCalledWith(buf, 20)
+        expect(ultra.$dfuProbedMtu).toBe(20)
+      })
+
+      test('rethrows a probe write error when the link is lost', async () => {
+        // arrange
+        mockBle({ refuseAbove: 20 })
+        vi.spyOn(ultra, 'isConnected').mockReturnValue(false)
+
+        // act
+        const actual = ultra.dfuUpdateObject(2, buf)
+
+        // assert
+        await expect(actual).rejects.toThrow('GATT write refused')
+        expect(ultra.$dfuProbedMtu).toBeNull()
+      })
+
+      test('probes only once per connection', async () => {
+        // arrange
+        mockBle({ payload: 182 })
+        await ultra.dfuUpdateObject(1, buf)
+        calls.length = 0
+
+        // act
+        await ultra.dfuUpdateObject(2, buf)
+
+        // assert
+        expect(calls).toEqual(['mtu', 'create 10', 'write 10', 'execute'])
+      })
+
+      test('clears the probed mtu on disconnect', async () => {
+        // arrange
+        ultra.$dfuProbedMtu = 182
+
+        // act
+        await ultra.disconnect()
+
+        // assert
+        expect(ultra.$dfuProbedMtu).toBeNull()
+      })
+    })
   })
 })
 

@@ -41,6 +41,9 @@ export class Core {
   /** @hidden */
   $tcl: { blockNum: number, fsc: number } | null = null
 
+  /** @hidden DFU packet size probed when the bootloader doesn't report its MTU; cleared on disconnect. */
+  $dfuProbedMtu: number | null = null
+
   /** @hidden */
   readonly $emitErr: (err: Error) => void
 
@@ -57,6 +60,9 @@ export class Core {
    * @hidden
    */
   readDefaultTimeout: number = READ_DEFAULT_TIMEOUT
+
+  /** @hidden Milliseconds to wait before resending a DFU object whose CRC check failed. */
+  $dfuResendDelay: number = 300
 
   /**
    * The event emitter of `ChameleonUltra`.
@@ -238,6 +244,7 @@ export class Core {
           this.$deviceMode = null
           this.$supportedCmds.clear()
           this.$tcl = null
+          this.$dfuProbedMtu = null
 
           const promiseDisconnected: Promise<[Date, string | undefined]> = this.isConnected() ? new Promise(resolve => {
             this.emitter.once('disconnected', (disconnected: Date, reason?: string) => { resolve([disconnected, reason]) })

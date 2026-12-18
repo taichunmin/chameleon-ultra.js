@@ -333,6 +333,7 @@ export interface UltraPlugin {
 
 /** @inline @expand */
 export interface UltraSerialPort<I extends Buffer = Buffer, O extends Buffer = Buffer> {
+  /** `mtu`: the DFU frame size over serial, or the packet payload size over BLE. */
   dfuWriteObject?: (buf: Buffer, mtu?: number) => Promise<void>
   isDfu?: () => boolean
   isOpen?: () => boolean

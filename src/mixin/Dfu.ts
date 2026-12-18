@@ -15,6 +15,9 @@ import {
 import { type DfuImage } from '../types'
 import { type ChameleonUltra } from '../ChameleonUltra'
 
+const DFU_PROBE_SIZE = 244 // bootloader ATT MTU 247 minus the 3-byte ATT header
+const DFU_MIN_PACKET_SIZE = 20 // default ATT MTU 23
+
 /** @hidden */
 export class DfuMixin {
   /** @hidden */
@@ -311,6 +314,31 @@ export class DfuMixin {
   }
 
   /**
+   * Probe the DFU packet size over BLE by writing one dummy packet.
+   * @param type - Object type.
+   * @param offset - Offset of the object to create.
+   * @param maxSize - Max object size from {@link ChameleonUltra.cmdDfuSelectObject}.
+   * @returns The packet size in bytes.
+   * @hidden
+   */
+  async $dfuProbeMtu (this: ChameleonUltra, type: DfuObjType, offset: number, maxSize: number): Promise<number> {
+    if (_.isNil(this.port?.dfuWriteObject)) throw new Error('this.port.dfuWriteObject is not implemented')
+    const size = Math.min(DFU_PROBE_SIZE, maxSize)
+    await this.cmdDfuCreateObject(type, size)
+    try {
+      await this.port.dfuWriteObject(Buffer.alloc(size), size)
+    } catch (err) {
+      if (!this.isConnected()) throw err
+      this.$emitDebug('core', `dfu probe write of ${size} bytes failed: ${err.message}`)
+      return DFU_MIN_PACKET_SIZE
+    }
+    const received = (await this.cmdDfuGetObjectCrc()).offset - offset
+    const mtu = received >= DFU_MIN_PACKET_SIZE ? received : DFU_MIN_PACKET_SIZE
+    this.$emitDebug('core', `dfu probe: ${received} of ${size} bytes received, mtu = ${mtu}`)
+    return mtu
+  }
+
+  /**
    * DFU: Upload object of image.
    * @param type - Object type.
    * @param buf - Data.
@@ -341,7 +369,7 @@ export class DfuMixin {
     let crc = crc32(buf.subarray(0, offset))
     emitProgress(offset)
     if (offset >= buf.length) return
-    const mtu = await this.cmdDfuGetMtu()
+    const mtu = (await this.cmdDfuGetMtu()) ?? (this.$dfuProbedMtu ??= await this.$dfuProbeMtu(type, offset, selected.maxSize))
     let crcFailCnt = 0
     while (offset < buf.length) {
       const chunk = buf.subarray(offset, offset + selected.maxSize)
@@ -352,6 +380,7 @@ export class DfuMixin {
       if (!_.isMatch(actual, expected)) {
         crcFailCnt++
         if (crcFailCnt > 10) throw new Error('crc32 check failed 10 times')
+        await sleep(this.$dfuResendDelay) // an immediate resend over BLE can get INVALID_OBJECT
         continue
       }
       await this.cmdDfuExecuteObject()
