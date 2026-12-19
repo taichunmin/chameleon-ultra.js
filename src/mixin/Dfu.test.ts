@@ -8,7 +8,7 @@ import {
   vi,
 } from 'vitest'
 import { ChameleonUltra } from '../ChameleonUltra'
-import { DfuResCode } from '../enums'
+import { DfuObjType, DfuResCode } from '../enums'
 import { planDfuResume } from './Dfu'
 import BufferMockAdapter from '../plugin/BufferMockAdapter'
 
@@ -168,17 +168,28 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
     })
 
     describe('when the bootloader does not report its mtu', () => {
-      // a BLE link that cuts every packet to `payload` bytes, or refuses packets longer than `refuseAbove`
-      function mockBle ({ payload = Infinity, refuseAbove = Infinity }: { payload?: number, refuseAbove?: number } = {}): any {
-        mockDevice({ offset: 0, executed: 0, maxSize: 4096 })
-        vi.mocked(ultra.cmdDfuGetMtu).mockImplementation(async () => { calls.push('mtu'); return undefined })
-        let end = 0
-        vi.mocked(ultra.cmdDfuCreateObject).mockImplementation(async (type, size) => { calls.push(`create ${size}`); end = 0 })
-        vi.mocked(ultra.cmdDfuGetObjectCrc).mockImplementation(async () => ({ offset: end, crc32: crc32(buf.subarray(0, end)) }))
+      // a BLE link that cuts every packet to `payload` bytes, or refuses packets longer than `refuseAbove` (512 in Web Bluetooth)
+      function mockBle ({ image = buf, executed = 0, written = executed, payload = 244, refuseAbove = 512 }: { image?: Buffer, executed?: number, written?: number, payload?: number, refuseAbove?: number } = {}): any {
+        let [base, end] = [0, 0]
+        vi.spyOn(ultra, 'cmdDfuGetMtu').mockImplementation(async () => { calls.push('mtu'); return undefined })
+        vi.spyOn(ultra, 'cmdDfuSelectObject').mockImplementation(async type => {
+          ;[base, end] = [executed, written]
+          return { offset: end, crc32: crc32(image.subarray(0, end)), maxSize: type === DfuObjType.COMMAND ? 512 : 4096 }
+        })
+        vi.spyOn(ultra, 'cmdDfuCreateObject').mockImplementation(async (type, size) => {
+          calls.push(`create ${size}`)
+          // same check as on_data_obj_create_request() in the bootloader
+          if (type === DfuObjType.DATA && size % 4096 !== 0 && base + size !== image.length) throw new Error('INVALID_PARAMETER')
+          end = base
+        })
+        vi.spyOn(ultra, 'cmdDfuGetObjectCrc').mockImplementation(async () => ({ offset: end, crc32: crc32(image.subarray(0, end)) }))
+        vi.spyOn(ultra, 'cmdDfuExecuteObject').mockImplementation(async () => { calls.push('execute'); base = end })
         const write = vi.fn(async (chunk: Buffer, mtu?: number) => {
-          if ((mtu ?? 20) > refuseAbove) throw new Error('GATT write refused')
+          for (const pkt of chunk.chunk(mtu ?? 20)) {
+            if (pkt.length > refuseAbove) throw new Error('GATT write refused')
+            end += Math.min(pkt.length, payload)
+          }
           calls.push(`write ${chunk.length}`)
-          for (const pkt of chunk.chunk(mtu ?? 20)) end += Math.min(pkt.length, payload)
         })
         ultra.port = { dfuWriteObject: write } as any
         return write
@@ -189,7 +200,7 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         const write = mockBle()
 
         // act
-        await ultra.dfuUpdateObject(2, buf)
+        await ultra.dfuUpdateObject(1, buf)
 
         // assert
         expect(calls).toEqual(['mtu', 'create 244', 'write 244', 'create 10', 'write 10', 'execute'])
@@ -202,7 +213,7 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         const write = mockBle({ payload: 182 })
 
         // act
-        await ultra.dfuUpdateObject(2, buf)
+        await ultra.dfuUpdateObject(1, buf)
 
         // assert
         expect(write).toHaveBeenLastCalledWith(buf, 182)
@@ -215,7 +226,7 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         vi.spyOn(ultra, 'isConnected').mockReturnValue(true)
 
         // act
-        await ultra.dfuUpdateObject(2, buf)
+        await ultra.dfuUpdateObject(1, buf)
 
         // assert
         expect(write).toHaveBeenLastCalledWith(buf, 20)
@@ -228,11 +239,75 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         vi.spyOn(ultra, 'isConnected').mockReturnValue(false)
 
         // act
-        const actual = ultra.dfuUpdateObject(2, buf)
+        const actual = ultra.dfuUpdateObject(1, buf)
 
         // assert
         await expect(actual).rejects.toThrow('GATT write refused')
         expect(ultra.$dfuProbedMtu).toBeNull()
+      })
+
+      test('probes with a full packet when the init packet is shorter', async () => {
+        // arrange
+        const image = Buffer.alloc(141, 1)
+        mockBle({ image })
+
+        // act
+        await ultra.dfuUpdateObject(1, image)
+
+        // assert
+        expect(ultra.$dfuProbedMtu).toBe(244)
+      })
+
+      test('probes inside a whole data object when the init packet is already done', async () => {
+        // arrange
+        const image = Buffer.alloc(5000, 1)
+        const write = mockBle({ image })
+
+        // act
+        await ultra.dfuUpdateObject(2, image)
+
+        // assert
+        expect(calls).toEqual(['mtu', 'create 4096', 'write 244', 'create 4096', 'write 4096', 'execute', 'create 904', 'write 904', 'execute'])
+        expect(write).toHaveBeenLastCalledWith(image.subarray(4096), 244)
+      })
+
+      test('probes from the start of a partially written data object', async () => {
+        // arrange
+        const image = Buffer.alloc(9000, 1)
+        const write = mockBle({ image, executed: 4096, written: 5000 })
+
+        // act
+        await ultra.dfuUpdateObject(2, image)
+
+        // assert
+        expect(calls).toEqual(['mtu', 'create 4096', 'write 244', 'create 4096', 'write 4096', 'execute', 'create 808', 'write 808', 'execute'])
+        expect(write).toHaveBeenNthCalledWith(2, image.subarray(4096, 8192), 244)
+      })
+
+      test('probes inside the last data object when it is shorter than a packet', async () => {
+        // arrange
+        const image = Buffer.alloc(4196, 1)
+        mockBle({ image, executed: 4096 })
+
+        // act
+        await ultra.dfuUpdateObject(2, image)
+
+        // assert
+        expect(calls).toEqual(['execute', 'mtu', 'create 100', 'write 100', 'create 100', 'write 100', 'execute'])
+      })
+
+      test('falls back to 20 bytes when the probe write to a data object is refused', async () => {
+        // arrange
+        const image = Buffer.alloc(5000, 1)
+        const write = mockBle({ image, refuseAbove: 20 })
+        vi.spyOn(ultra, 'isConnected').mockReturnValue(true)
+
+        // act
+        await ultra.dfuUpdateObject(2, image)
+
+        // assert
+        expect(calls).toEqual(['mtu', 'create 4096', 'create 4096', 'write 4096', 'execute', 'create 904', 'write 904', 'execute'])
+        expect(write).toHaveBeenLastCalledWith(image.subarray(4096), 20)
       })
 
       test('probes only once per connection', async () => {

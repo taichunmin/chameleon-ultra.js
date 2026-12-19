@@ -317,24 +317,27 @@ export class DfuMixin {
    * Probe the DFU packet size over BLE by writing one dummy packet.
    * @param type - Object type.
    * @param offset - Offset of the object to create.
+   * @param remaining - Bytes of the image from `offset` to the end.
    * @param maxSize - Max object size from {@link ChameleonUltra.cmdDfuSelectObject}.
    * @returns The packet size in bytes.
    * @hidden
    */
-  async $dfuProbeMtu (this: ChameleonUltra, type: DfuObjType, offset: number, maxSize: number): Promise<number> {
+  async $dfuProbeMtu (this: ChameleonUltra, type: DfuObjType, offset: number, remaining: number, maxSize: number): Promise<number> {
     if (_.isNil(this.port?.dfuWriteObject)) throw new Error('this.port.dfuWriteObject is not implemented')
-    const size = Math.min(DFU_PROBE_SIZE, maxSize)
-    await this.cmdDfuCreateObject(type, size)
+    // The bootloader rejects a data object under 4096 bytes unless it's the last one
+    const createSize = Math.min(maxSize, type === DfuObjType.DATA ? remaining : DFU_PROBE_SIZE)
+    const writeSize = Math.min(createSize, DFU_PROBE_SIZE)
+    await this.cmdDfuCreateObject(type, createSize)
     try {
-      await this.port.dfuWriteObject(Buffer.alloc(size), size)
+      await this.port.dfuWriteObject(Buffer.alloc(writeSize), writeSize)
     } catch (err) {
       if (!this.isConnected()) throw err
-      this.$emitDebug('core', `dfu probe write of ${size} bytes failed: ${err.message}`)
+      this.$emitDebug('core', `dfu probe write of ${writeSize} bytes failed: ${err.message}`)
       return DFU_MIN_PACKET_SIZE
     }
     const received = (await this.cmdDfuGetObjectCrc()).offset - offset
-    const mtu = received >= DFU_MIN_PACKET_SIZE ? received : DFU_MIN_PACKET_SIZE
-    this.$emitDebug('core', `dfu probe: ${received} of ${size} bytes received, mtu = ${mtu}`)
+    const mtu = Math.max(received, DFU_MIN_PACKET_SIZE)
+    this.$emitDebug('core', `dfu probe: ${received} of ${writeSize} bytes received, mtu = ${mtu}`)
     return mtu
   }
 
@@ -361,7 +364,7 @@ export class DfuMixin {
     const resume = planDfuResume(selected, buf)
     if (resume.execute) {
       await this.cmdDfuExecuteObject().catch(err => {
-        // a data object created but never written has nothing to execute
+        // a data object may be created but not yet written; a command object must be complete
         if (type !== DfuObjType.DATA || err?.status !== DfuResCode.OPERATION_NOT_PERMITTED) throw err
       })
     }
@@ -369,7 +372,7 @@ export class DfuMixin {
     let crc = crc32(buf.subarray(0, offset))
     emitProgress(offset)
     if (offset >= buf.length) return
-    const mtu = (await this.cmdDfuGetMtu()) ?? (this.$dfuProbedMtu ??= await this.$dfuProbeMtu(type, offset, selected.maxSize))
+    const mtu = (await this.cmdDfuGetMtu()) ?? (this.$dfuProbedMtu ??= await this.$dfuProbeMtu(type, offset, buf.length - offset, selected.maxSize))
     let crcFailCnt = 0
     while (offset < buf.length) {
       const chunk = buf.subarray(offset, offset + selected.maxSize)
