@@ -189,7 +189,7 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         const write = mockBle()
 
         // act
-        await ultra.dfuUpdateObject(2, buf)
+        await ultra.dfuUpdateObject(1, buf)
 
         // assert
         expect(calls).toEqual(['mtu', 'create 244', 'write 244', 'create 10', 'write 10', 'execute'])
@@ -202,7 +202,7 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         const write = mockBle({ payload: 182 })
 
         // act
-        await ultra.dfuUpdateObject(2, buf)
+        await ultra.dfuUpdateObject(1, buf)
 
         // assert
         expect(write).toHaveBeenLastCalledWith(buf, 182)
@@ -215,7 +215,7 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         vi.spyOn(ultra, 'isConnected').mockReturnValue(true)
 
         // act
-        await ultra.dfuUpdateObject(2, buf)
+        await ultra.dfuUpdateObject(1, buf)
 
         // assert
         expect(write).toHaveBeenLastCalledWith(buf, 20)
@@ -228,11 +228,29 @@ describe('ChameleonUltra with BufferMockAdapter', () => {
         vi.spyOn(ultra, 'isConnected').mockReturnValue(false)
 
         // act
-        const actual = ultra.dfuUpdateObject(2, buf)
+        const actual = ultra.dfuUpdateObject(1, buf)
 
         // assert
         await expect(actual).rejects.toThrow('GATT write refused')
         expect(ultra.$dfuProbedMtu).toBeNull()
+      })
+
+      test('probes inside a whole data object when the init packet is already done', async () => {
+        // arrange
+        const image = Buffer.alloc(5000)
+        const write = mockBle()
+        let [base, end] = [0, 0]
+        vi.mocked(ultra.cmdDfuCreateObject).mockImplementation(async (type, size) => { calls.push(`create ${size}`); end = base })
+        vi.mocked(ultra.cmdDfuGetObjectCrc).mockImplementation(async () => ({ offset: end, crc32: crc32(image.subarray(0, end)) }))
+        vi.mocked(ultra.cmdDfuExecuteObject).mockImplementation(async () => { calls.push('execute'); base = end })
+        write.mockImplementation(async (chunk: Buffer) => { calls.push(`write ${chunk.length}`); end += chunk.length })
+
+        // act
+        await ultra.dfuUpdateObject(2, image)
+
+        // assert
+        expect(calls.slice(0, 4)).toEqual(['mtu', 'create 4096', 'write 244', 'create 4096'])
+        expect(write).toHaveBeenLastCalledWith(image.subarray(4096), 244)
       })
 
       test('probes only once per connection', async () => {

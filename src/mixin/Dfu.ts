@@ -318,15 +318,19 @@ export class DfuMixin {
    * @param type - Object type.
    * @param offset - Offset of the object to create.
    * @param maxSize - Max object size from {@link ChameleonUltra.cmdDfuSelectObject}.
+   * @param remaining - Bytes of the image from `offset` to the end.
    * @returns The packet size in bytes.
    * @hidden
    */
-  async $dfuProbeMtu (this: ChameleonUltra, type: DfuObjType, offset: number, maxSize: number): Promise<number> {
+  async $dfuProbeMtu (this: ChameleonUltra, type: DfuObjType, offset: number, maxSize: number, remaining: number): Promise<number> {
     if (_.isNil(this.port?.dfuWriteObject)) throw new Error('this.port.dfuWriteObject is not implemented')
     const size = Math.min(DFU_PROBE_SIZE, maxSize)
-    await this.cmdDfuCreateObject(type, size)
+    // When an update resumes, the probe may have to use a data object.
+    // The bootloader rejects a data object under 4096 bytes unless it's the last one, so make it full size.
+    const objSize = type === DfuObjType.DATA ? Math.min(maxSize, remaining) : size
+    await this.cmdDfuCreateObject(type, objSize)
     try {
-      await this.port.dfuWriteObject(Buffer.alloc(size), size)
+      await this.port.dfuWriteObject(Buffer.alloc(Math.min(size, objSize)), size)
     } catch (err) {
       if (!this.isConnected()) throw err
       this.$emitDebug('core', `dfu probe write of ${size} bytes failed: ${err.message}`)
@@ -369,7 +373,7 @@ export class DfuMixin {
     let crc = crc32(buf.subarray(0, offset))
     emitProgress(offset)
     if (offset >= buf.length) return
-    const mtu = (await this.cmdDfuGetMtu()) ?? (this.$dfuProbedMtu ??= await this.$dfuProbeMtu(type, offset, selected.maxSize))
+    const mtu = (await this.cmdDfuGetMtu()) ?? (this.$dfuProbedMtu ??= await this.$dfuProbeMtu(type, offset, selected.maxSize, buf.length - offset))
     let crcFailCnt = 0
     while (offset < buf.length) {
       const chunk = buf.subarray(offset, offset + selected.maxSize)
