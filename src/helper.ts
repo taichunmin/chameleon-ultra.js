@@ -101,3 +101,23 @@ export function writeByteAtBit (buf: Buffer, bitOffset: number, val: number): vo
 export function toUpperHex (buf: Buffer): string {
   return _.toUpper(buf.toString('hex'))
 }
+
+/** Parse a keys `.dic` string into keys of `bytesPerKey` bytes, stripping `#` comments, blank lines and duplicates. */
+export function keysFromDict (dict: string, bytesPerKey: number): Buffer[] {
+  if (!_.isString(dict)) throw new TypeError('dict must be a string')
+  dict = dict.replaceAll(/(\r?\n)+/g, '\n').replaceAll(/#[^\n]*\n?/msg, '')
+  const keys = Buffer.from(dict, 'hex').chunk(bytesPerKey)
+  return _.uniqWith(_.filter(keys, key => key.length === bytesPerKey), Buffer.equals)
+}
+
+/**
+ * The JSON of a proxmark3 dump, however the caller had it to hand.
+ * @throws Throws an error if the input is neither an object nor something `JSON.parse` accepts.
+ */
+export function pm3JsonOrFail (pm3Json: unknown): Record<string, any> {
+  if (ArrayBuffer.isView(pm3Json)) pm3Json = Buffer.fromView(pm3Json)
+  if (Buffer.isBuffer(pm3Json)) pm3Json = pm3Json.toString('utf8')
+  if (_.isString(pm3Json)) pm3Json = JSON.parse(pm3Json)
+  if (!_.isObject(pm3Json)) throw new TypeError('invalid type of pm3Json')
+  return pm3Json as Record<string, any>
+}

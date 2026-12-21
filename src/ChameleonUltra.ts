@@ -23,7 +23,7 @@ export { calcUltraMaxItemSize, DfuFrame } from './mixin/Core'
 /**
  * The core library of `chameleon-ultra.js`. You need to register exactly one adapter to the `ChameleonUltra` instance.
  *
- * @see You can learn how to use `@taichunmin/buffer` from {@link https://taichunmin.idv.tw/js-buffer/ | here}.
+ * @see You can learn how to use `@taichunmin/buffer` from [here](https://taichunmin.idv.tw/js-buffer/).
  * @example
  * <details>
  * <summary>Click here see how to use the SDK.</summary>
@@ -98,7 +98,13 @@ export class ChameleonUltra extends Core {
   /** @function */
   static mf1GenMagicBlock0 = Mf1Mixin.mf1GenMagicBlock0
   /** @function */
-  static mf1GenEmptyDump = Mf1Mixin.mf1GenEmptyDump
+  static mf1GenBlankDump = Mf1Mixin.mf1GenBlankDump
+  /**
+   * @deprecated Renamed, Use {@link ChameleonUltra.mf1GenBlankDump | `mf1GenBlankDump()`} instead.
+   * @group Alias Methods
+   * @function
+   */
+  static mf1GenEmptyDump = Mf1Mixin.mf1GenBlankDump
   /** @function */
   static mf1DumpToPm3Json = Mf1Mixin.mf1DumpToPm3Json
   /** @function */
@@ -113,6 +119,46 @@ export class ChameleonUltra extends Core {
   static mf1DumpFromMct = Mf1Mixin.mf1DumpFromMct
   /** @function */
   static mf1KeysFromDict = Mf1Mixin.mf1KeysFromDict
+  /** @function */
+  static mfuGenUidPages = MfuMixin.mfuGenUidPages
+  /** @function */
+  static mfuTdesKeySwapEndianness = MfuMixin.mfuTdesKeySwapEndianness
+  /** @function */
+  static mfuGenBlankDump = MfuMixin.mfuGenBlankDump
+  /** @function */
+  static mfuDumpToCfg = MfuMixin.mfuDumpToCfg
+  /** @function */
+  static mfuDumpFromCfg = MfuMixin.mfuDumpFromCfg
+  /** @function */
+  static mfuDumpToTdesCfg = MfuMixin.mfuDumpToTdesCfg
+  /** @function */
+  static mfuDumpFromTdesCfg = MfuMixin.mfuDumpFromTdesCfg
+  /** @function */
+  static mfuDumpToReadOnlyMap = MfuMixin.mfuDumpToReadOnlyMap
+  /** @function */
+  static mfuDumpToFindings = MfuMixin.mfuDumpToFindings
+  /** @function */
+  static mfuDumpToWritePlan = MfuMixin.mfuDumpToWritePlan
+  /** @function */
+  static mfuKeysFromDict = MfuMixin.mfuKeysFromDict
+  /** @function */
+  static mfuDumpToEml = MfuMixin.mfuDumpToEml
+  /** @function */
+  static mfuDumpFromEml = MfuMixin.mfuDumpFromEml
+  /** @function */
+  static mfuDumpToPm3Bin = MfuMixin.mfuDumpToPm3Bin
+  /** @function */
+  static mfuDumpFromPm3Bin = MfuMixin.mfuDumpFromPm3Bin
+  /** @function */
+  static mfuDumpToPm3Json = MfuMixin.mfuDumpToPm3Json
+  /** @function */
+  static mfuDumpFromPm3Json = MfuMixin.mfuDumpFromPm3Json
+  /** @function */
+  static mfuDumpToFlipper = MfuMixin.mfuDumpToFlipper
+  /** @function */
+  static mfuDumpFromFlipper = MfuMixin.mfuDumpFromFlipper
+  /** @function */
+  static mfuDumpFromFile = MfuMixin.mfuDumpFromFile
 }
 
 export interface ChameleonUltra extends

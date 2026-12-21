@@ -302,7 +302,7 @@ export class Core {
    * Send a command to device.
    * @param opts.cmd - The command to be sent to device.
    * @param opts.status - The status is always `0x0000`.
-   * @param opts.data - `<= 512 bytes`, the data to be sent. This payload depends on the exact command being used. See [Packet payloads](https://github.com/RfidResearchGroup/ChameleonUltra/blob/main/docs/protocol.md#packet-payloads) for more infomation.
+   * @param opts.data - `<= 512 bytes`, the data to be sent. This payload depends on the exact command being used. See [Data payloads](https://github.com/RfidResearchGroup/ChameleonUltraDocs/blob/main/protocol.md#data-payloads) for more infomation.
    * @hidden
    */
   async $sendCmd (opts: {
