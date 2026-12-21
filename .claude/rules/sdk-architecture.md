@@ -14,3 +14,6 @@ paths:
 - No transport inside: adapters provide `ultra.port` and hook `connect`/`disconnect` via `addHook`.
 - Two framings: `UltraFrame` normally, Nordic DFU `DfuFrame` when `isDfu()`.
 - New exported params/return types: no `any`; use `unknown` or a specific type.
+- **`Emu` infix** marks emulator-side members; physical-tag members omit it (`.claude/adr/0004-*.md`). MIFARE Classic isn't converted yet: follow this rule, not neighbours.
+- **Renaming a public member**: keep the old name as a `@deprecated` alias pointing to the new one; remove it no earlier than the next major.
+- **Domain terms**: use `.claude/CONTEXT.md`'s canonical terms in names and TSDoc; add missing ones there.

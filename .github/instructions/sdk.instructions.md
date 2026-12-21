@@ -23,6 +23,8 @@ Flag a new or changed `Cmd` value, payload layout or status code that disagrees 
 - A new mixin must be in both the `interface` and the `applyMixins` lists of `ChameleonUltra`; a new mixin static needs `static x = XxxMixin.x` there.
 - An adapter listener for a transport dropping on its own must call `ultra.disconnect(err, { unexpected: true })`; flag one without it, one that still fires after the adapter closes the port itself (not removed, no `ultra.port` nil guard), or a plain `disconnect()` that emits `'error'`.
 - `@koenkk/serialport-napi-rs` is an optional GPL-3.0 peer dependency: flag a static import of it, a type from it in an exported type, or moving it to `dependencies`.
+- Emulator-side members carry the `Emu` infix (`cmdMfuGetEmuMagicMode`); physical-tag members omit it. Flag a new emulator member without it. MIFARE Classic is not converted yet, so don't copy its names.
+- Renaming a public member: flag it unless the old name stays as a `@deprecated` alias pointing to the new one.
 - A new standalone plugin in `src/plugin/` needs an entry in `tsdown.config.mts` `plugins`, plus its `entries.json` entry and type fixtures in `.github/workflows/ci.yml`.
 
 ## Types
