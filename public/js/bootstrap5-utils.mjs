@@ -73,9 +73,22 @@ export async function swalFire (args) {
 }
 
 export async function btnAdapterTips () {
+  const docUrl = new URL('../documents/Adapters.html', import.meta.url).href
   await swalFire({
-    title: 'Browser & OS',
-    html: '<strong class="text-success">BLE</strong> is supported in ChromeOS, Chrome for Windows 10, macOS, Android 6.0, Microsoft Edge for Windows and <a class="btn-link" target="_blank" href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055">Bluefy</a> for iPhone and iPad.<hr><strong class="text-success">USB</strong> is supported on all desktop platforms (ChromeOS, Linux, macOS, and Windows).',
+    title: 'Browser support',
+    denyButtonColor: '#3085d6',
+    denyButtonText: 'Details',
+    preDeny: () => { window.open(docUrl, '_blank', 'noopener') },
+    showDenyButton: true,
+    html: `
+      <table class="table table-sm align-middle small">
+        <thead><tr><th></th><th>BLE</th><th>USB</th></tr></thead>
+        <tbody>
+          <tr><th>PC</th><td>Chrome, Edge, Opera<br>(Linux: flag required)</td><td>Chrome, Edge, Opera, Firefox</td></tr>
+          <tr><th>Android</th><td>Chrome, Samsung Internet</td><td>Chrome, Samsung Internet</td></tr>
+          <tr><th>iPhone, iPad</th><td>Safari + <a target="_blank" href="https://apps.apple.com/app/beacio/id6761301368">beacio</a>, <a target="_blank" href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055">Bluefy</a></td><td>❌</td></tr>
+        </tbody>
+      </table>`,
   })
 }
 

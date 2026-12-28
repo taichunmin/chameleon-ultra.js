@@ -36,30 +36,33 @@ See [Adapters](https://taichunmin.idv.tw/chameleon-ultra.js/documents/Adapters.h
 
 | Browser | OS | `WebserialAdapter`<br>(USB) | `WebbleAdapter`<br>(Bluetooth LE) |
 | --- | --- | :---: | :---: |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/chrome/chrome-original.svg" width="16" alt=""> ChromeOS | ✅ | ✅ |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@2.0.0/chrome_48x48.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@2.0.7/edge_48x48.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@2.0.7/edge_48x48.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@1.1.11/opera_48x48.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@1.1.11/opera_48x48.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/samsung-internet@4.0.6/samsung-internet_48x48.png" width="20" alt=""> Samsung Internet | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
-| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/firefox@3.0.10/firefox_48x48.png" width="20" alt=""> Firefox | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅³ | ❌ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@latest/chrome_32x32.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/chrome/chrome-original.svg" width="16" alt=""> ChromeOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@latest/chrome_32x32.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/chrome@latest/chrome_32x32.png" width="20" alt=""> Chrome | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@latest/edge_32x32.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/edge@latest/edge_32x32.png" width="20" alt=""> Edge | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@latest/opera_32x32.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/opera@latest/opera_32x32.png" width="20" alt=""> Opera | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ⚠️² |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/samsung-internet@latest/samsung-internet_32x32.png" width="20" alt=""> Samsung Internet | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/android/android-original.svg" width="16" alt=""> Android | ✅¹ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/firefox@latest/firefox_32x32.png" width="20" alt=""> Firefox | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS<br><img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅³ | ❌ |
+| <img src="https://cdn.jsdelivr.net/npm/@browser-logos/safari-ios@latest/safari-ios_32x32.png" width="20" alt=""> Safari + [beacio](https://apps.apple.com/app/beacio/id6761301368) | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> iOS / iPadOS | ❌ | ✅⁴ |
 | <img src="https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b7/e0/f6/b7e0f6ba-ff48-1dd5-8f2d-fd1c4096df3c/AppIcon-0-0-1x_U007emarketing-0-11-0-0-sRGB-85-220-0.png/60x60bb.jpg" width="20" alt=""> [Bluefy](https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055) | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> iOS / iPadOS | ❌ | ✅ |
 
 1. Natively from Chrome 148 and Samsung Internet 31. Older versions fall back to WebUSB and the [Serial API polyfill](https://github.com/google/web-serial-polyfill), which only works when no built-in driver has claimed the device.
 2. Enable the `#experimental-web-platform-features` flag in `about://flags`.
 3. Firefox 151 or later.
+4. Needs iOS / iPadOS 18 or later and the beacio Safari extension [enabled for the site](https://beacio.com/setup).
 
 Data from MDN: [Web Serial API](https://developer.mozilla.org/docs/Web/API/Serial#browser_compatibility), [Web Bluetooth API](https://developer.mozilla.org/docs/Web/API/Web_Bluetooth_API#browser_compatibility).
 
 ### Node.js
 
-| Adapter | Node.js | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="24" alt=""><br>Windows | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="24" alt=""><br>macOS | <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="24" alt=""><br>Linux |
-| --- | --- | :---: | :---: | :---: |
-| `WebbleAdapter` | Any supported | ✅ | ✅ | ✅ |
-| `SerialPortAdapter` | Any supported | ✅ | ✅ | ✅ |
-| `SerialPortNapiAdapter` | 24+ | ✅¹ | ✅ | ✅¹ |
+| | `WebbleAdapter`<br>(Bluetooth LE) | `SerialPortAdapter`<br>(USB) | `SerialPortNapiAdapter`<br>(USB) |
+| --- | :---: | :---: | :---: |
+| Node.js | Any supported | Any supported | 24+ |
+| <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/windows11/windows11-original.svg" width="16" alt=""> Windows | ✅ | ✅ | ✅¹ |
+| <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/apple/apple-original.svg" width="16" alt=""> macOS | ✅ | ✅ | ✅ |
+| <img src="https://cdn.jsdelivr.net/npm/devicon@2/icons/linux/linux-original.svg" width="16" alt=""> Linux | ✅ | ✅ | ✅¹ |
 
 1. 64-bit only: no 32-bit x86 or ARM build.
 
